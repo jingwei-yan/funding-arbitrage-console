@@ -1,55 +1,94 @@
 # Funding Arbitrage Console
 
-[中文](README.md) · English · [Hosted demo](https://funding-arbitrage-console.onrender.com)
+[中文](README.md) · English · [Hosted demo](https://funding-arbitrage-console.onrender.com) · [Market view](docs/console.png) · [MIT](LICENSE)
 
-Compare perpetual funding rates across exchanges and trace the cost of a hedge through a paper account. Start with one quote, find a matching contract, estimate the spread after fees, then reconcile fills and funding in the ledger. The console uses public data, requires no exchange credentials and never submits live orders.
+**A funding-rate explorer and paper trading workbench for perpetual contracts.** Compare the same contract across Binance, Bybit, OKX and Gate, estimate holding costs, inspect liquidation risk on each leg and reconcile fills against a paper ledger. The Chinese UI calls the workbench ArbiLearn.
 
-![Opportunity dashboard showing the FALLBACK teaching dataset](docs/console.png)
+The app uses public quotes and never submits exchange orders. You can explore the calculations or run the full TypeScript application without exchange credentials.
 
-## Run locally
+## What you can do
 
-Use Node.js 22 or 24 and npm from the repository root.
+| Screen | Question | Output |
+| --- | --- | --- |
+| Opportunity Mining · 机会挖掘 | Which individual quotes warrant a closer look? | Absolute daily rate, matching contract and volume checks |
+| Standard Learning · 标准教学 | How do different funding intervals compare? | Cross-exchange pairs, eight-hour spreads and rankings after fees |
+| Calculator · 收益计算 | How many periods cover execution costs? | Funding on each leg, four fills, slippage, net result and break-even period |
+| Liquidation · 爆仓风险 | Which leg has less room to move? | Estimated liquidation prices and safety margins by side, leverage and maintenance rate |
+| Paper Trading and Monitor · 模拟盘与监控 | Why did available balance change? | Positions, fills, funding payments, ledger and position alerts |
+| Education and AI Coach · 学习说明与 AI 教练 | How should I read the results? | Explanations and four worked scenarios using local rules or an optional model |
+
+## Quick start
+
+Use Node.js 22 or 24 and npm at the repository root. No configuration is required. The hosted demo may run a different revision.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open the [web app](http://localhost:5173) and [API health check](http://localhost:3001/api/health). The hosted demo may run a different revision. Use a local build to reproduce this branch.
+Open the [workbench](http://localhost:5173) and [health endpoint](http://localhost:3001/api/health). Check the source label. `partial` means some feeds are unavailable. `mock` and `fallback_snapshot` identify teaching data. The scanner and mining screen use separate offline examples and can show different rates.
+
+## From spreads to ledger entries
+
+### Estimate the cost of holding a pair
+
+Enter the BTC example below in 收益计算. Each leg has 1,000 USDT in notional. Short A at 0.14% per eight hours and go long B at −0.002% over the same interval. Each fill costs 0.06% in fees and five basis points in slippage. The form takes decimal rates, so enter `0.0014` for 0.14%.
+
+![Calculator showing both legs, the cost breakdown and the break-even period](docs/calculator.png)
+
+The two legs earn **1.42 USDT** in one period. Entering and exiting both legs costs 2.40 in fees and 2.00 in slippage. The one-period result is **−2.98 USDT**. At constant rates the pair needs four periods to cover the 4.40 round trip. The scanner deducts fees. The calculator also deducts slippage.
+
+### Reconcile the paper account
+
+Choose 模拟建仓 on a paired quote, confirm the position, click 手动结算资金费 and close the pair. This separate example uses fixed sample prices and default costs. Manual settlement applies 0.01% to both perpetual legs, with opposite signs for the long and short.
+
+![Paper ledger showing two entries, offsetting funding payments and two exits](docs/ledger.png)
+
+The +0.10 and −0.10 funding payments cancel. Four fills cost 1.10 each. After releasing margin, a starting balance of 10,000 USDT ends at **9,995.60 USDT**. While positions are open, `equity` means available balance after reserving margin.
+
+## Architecture
+
+Three npm workspaces share TypeScript calculations. The browser runs scenarios locally. The server handles market requests, scheduled jobs and paper account writes.
+
+```mermaid
+flowchart LR
+  Web["React UI"] -->|HTTP| API["Express API"]
+  Web --> Core["Shared calculations"]
+  API --> Core
+  API --> Market["Market cache and CCXT"]
+  Market --> Public["Public exchange APIs"]
+  Jobs["Scheduled jobs"] --> Paper["Trading and settlement"]
+  API --> Paper
+  Paper --> Core
+  Paper --> Store["JSON ledger"]
+```
+
+| Source | Stack and responsibility |
+| --- | --- |
+| [UI](apps/web/src/main.tsx) · [API client](apps/web/src/api/client.ts) | React 19 and Vite 6. Pass a selected pair into the calculator, risk view or paper trade form |
+| [Snapshots](apps/server/src/services/marketSnapshot.ts) · [Pairing](apps/server/src/services/scanner.ts) | Node.js, Express 5 and CCXT. Share in-flight requests and cached quotes. Compare `raw rate × 8 / interval hours`, short the higher rate and go long the lower rate |
+| [Funding](packages/core/src/funding.ts) · [Liquidation](packages/core/src/liquidation.ts) · [Paper trading](packages/core/src/paper.ts) | Pure TypeScript functions for cash flows, liquidation distance and trading P&L |
+| [Settlement](apps/server/src/services/settlement.ts) · [Storage](apps/server/src/data/store.ts) | Deduplicate by position and funding window. Serialize writes in one process and replace the file atomically |
+| [Coach](apps/server/src/services/coachAgent.ts) | OpenAI SDK with MiMo or a compatible endpoint. Local rules handle missing credentials and model failures |
+
+## Development
 
 | Command | Purpose |
 | --- | --- |
-| `npm test` | Build core and run calculation and server tests with a temporary ledger |
-| `npm run check` | Run tests and build all workspaces |
-| `npm run build && npm start` | Serve the built UI and API through Express on port 3001 |
+| `npm test` | Build the core package, run [Vitest calculations](packages/core/test) and [Node.js service tests](apps/server/test/console.test.ts) with a temporary ledger |
+| `npm run check` | Run tests and build all three workspaces |
+| `npm run build && npm start` | Serve the built UI and API through Express on port 3001 by default |
 
-## Reconcile a paper trade
+Optionally copy [.env.example](.env.example) to `.env` at the root and restart after changes.
 
-1. In Opportunity Mining (机会挖掘), check the source and timestamp. If all feeds fail, the app labels its teaching data as FALLBACK. A second quote for the same contract is required for a paired calculation.
-2. Adjust notional, holding periods and slippage in the calculator (收益计算). Inspect margin on each leg under liquidation risk (爆仓风险). A hedge can still suffer a liquidation on one leg.
-3. Choose 模拟建仓 in the opportunity table. Confirm the sides and price source. Close the pair and compare fills, funding and available balance in 模拟盘. Manual settlement writes to the paper ledger.
+- `PORT` and `PAPER_DATA_DIR` set the port and ledger directory. The default file is `apps/server/data/store.json`.
+- `MARKET_CACHE_MS`, `EXCHANGE_TIMEOUT_MS` and `EXCHANGE_PROXY` configure caching, timeouts and proxy access.
+- `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` configure the server-side coach. Review the endpoint and outbound content before enabling it.
 
-**Cost check** — With 1,000 USDT per leg, unchanged prices and zero net funding, opening and closing both legs produces four fills. At a 0.06% fee and 5 basis points of slippage per fill, fees total 2.40 and slippage totals 2.00. A starting balance of 10,000 ends at **9,995.60 USDT**. Slippage is charged once per fill as a separate cost.
+Trace responses through the [API routes](apps/server/src/routes). `GET /api/funding-rates` preserves original intervals, `GET /api/opportunities` returns pairs, `GET /api/mining/opportunities` returns screened quotes and `GET /api/paper/ledger` returns paper events.
 
-## Assumptions and limits
+## Simulation limits
 
-- **Data** — CCXT reads public quotes from Binance, Bybit, OKX and Gate. Scanning and mining share a cached snapshot. A partial outage preserves available quotes. A failed refresh keeps the previous public mark and never substitutes a sample price.
-- **Spread** — Mining screens absolute daily rates. The scanner compares `raw rate × 8 / interval hours`, shorts the higher rate and goes long the lower one. The one-period estimate is `high − low − 2 × (taker fee A + taker fee B)`. The calculator accounts for slippage separately. Annualization assumes constant rates.
-- **Funding** — Every 30 seconds the server checks public perpetual positions for the latest completed funding window. A position and window can settle only once automatically. Missing schedules are skipped. The estimate uses the current quote and does not backfill missed windows. Manual settlements are separate simulation events.
-- **Cash and carry** — Spot legs receive no funding. Contract prices approximate spot prices. Borrowing costs and basis are scenario inputs. Liquidation uses simplified margin assumptions without exchange tiers or order matching.
-- **Storage** — Account `equity` is available balance after reserving margin. A single process serializes writes and atomically replaces a JSON file. All users share one account. Reset clears its history. Run one instance in a trusted environment and restrict access to write endpoints.
-
-## Configuration and source
-
-Optionally copy [.env.example](.env.example) to `.env` at the root and restart. Defaults are `PORT=3001` and `PAPER_DATA_DIR=apps/server/data` containing `store.json`. Set `MARKET_CACHE_MS`, `EXCHANGE_TIMEOUT_MS` and `EXCHANGE_PROXY` to tune caching, timeouts and proxy access.
-
-The coach uses local rules without `LLM_API_KEY`. Review the provider endpoint, model and outbound data before enabling an external model. Keep credentials on the server.
-
-| Directory | Responsibility |
-| --- | --- |
-| [packages/core/src](packages/core/src) | Funding, costs, returns and risk calculations |
-| [apps/server/src/services](apps/server/src/services) | Snapshots, pairing, paper trades and settlement |
-| [apps/server/src/routes](apps/server/src/routes) | Raw rates at `/api/funding-rates`, pairs at `/api/opportunities`, mining at `/api/mining/opportunities`, ledger at `/api/paper/ledger` |
-| [apps/web/src/screens](apps/web/src/screens) | React screens and interactions |
-
-[MIT license](LICENSE)
+- The server attempts mark refresh and liquidation checks every 15 seconds. Every 30 seconds it checks the latest completed funding window using a current quote. It skips invalid schedules, sample positions and spot legs. Missed windows are not backfilled.
+- Cash-and-carry uses a contract price as a spot proxy. Borrowing, basis, fees and slippage are scenario inputs. Liquidation rules are simplified and annualized values assume constant rates.
+- All visitors share one paper account. Reset clears its history for everyone. Use a single instance in a trusted environment and restrict access to write endpoints.
