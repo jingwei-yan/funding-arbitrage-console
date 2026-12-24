@@ -142,3 +142,87 @@ test("API returns JSON errors and the coach runs without credentials", async () 
   const res = await post("/agent/explain", JSON.stringify({ mode: "paper_summary", payload: {} }));
   assert.equal((await res.json()).source, "rule_based");
 });
+
+test("sample pairs agree across screens and distinguish costs from missing quotes", () => {
+  const rows = buildMinedOpportunities(mockFundingRates);
+  const btc = rows.find((row) => row.symbol.startsWith("BTC"));
+  assert.equal(btc?.pair?.legA.rate, btc?.rawRate);
+  assert.equal(btc?.category, "true");
+  assert.equal(rows.find((row) => row.symbol.startsWith("ETH"))?.category, "conditional");
+  assert.equal(rows.find((row) => row.symbol.startsWith("ALT"))?.category, "trap");
+});
+
+test("close reuses configured costs and the snapshot reconciles to the ledger", async () => {
+  const { positions } = await open({ ...input, feeRate: 0.001, slippageBps: 0 });
+  await close({ positionIds: positions.map((p) => p.id) });
+  const { data } = await (await fetch(api + "/paper/snapshot")).json();
+  assert.equal(data.account.equity, 9996);
+  assert.equal(data.trades.length, 4);
+  assert.equal(data.ledger.length, 4);
+  assert.equal(
+    data.positions.every((p: { status: string }) => p.status === "closed"),
+    true
+  );
+});
+
+test("forced exit charges carry only on spot and closes both legs once", async () => {
+  await open({
+    ...input,
+    strategyType: "cash_and_carry",
+    borrowRatePerDay: 0.001,
+    holdingDays: 2,
+    feeRate: 0,
+    slippageBps: 0
+  });
+  const store = await getStore();
+  const perp = store.positions[1];
+  perp.markPrice = perp.entryPrice * 1.5;
+  await saveStore(store);
+  const [event] = await checkAndLiquidatePositions();
+  assert.equal(event.account.equity, 9498);
+  assert.equal(event.trades.find((t) => t.legType === "spot")?.meta?.borrowCost, 2);
+  assert.deepEqual(
+    event.positions.map((p) => p.status),
+    ["liquidated", "closed"]
+  );
+  assert.deepEqual(await checkAndLiquidatePositions(), []);
+});
+
+test("one and four windows reconcile the README calculation to actual ledger events", async (t) => {
+  const { calculateFundingProfit } = await import("@funding-arbitrage-console/core");
+  const [pair] = buildOpportunities([
+    { ...mockFundingRates[0], rate: 0.0014 },
+    mockFundingRates[1]
+  ]);
+  const params = { symbol: pair.symbol, notional: 1000, feeRate: 0.0006 };
+  const legA = { ...pair.legA, ...params };
+  const legB = { ...pair.legB, ...params };
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  for (const cycles of [1, 4]) {
+    await resetAccount();
+    const estimate = calculateFundingProfit({
+      legA,
+      legB,
+      cycles,
+      intervalHours: pair.intervalHours,
+      slippageBps: 5
+    });
+    const { positions } = await open({ ...input, legA, legB });
+    for (let i = 0; i < cycles; i++) {
+      now += pair.intervalHours * 3600000;
+      for (const [index, leg] of [legA, legB].entries()) {
+        const result = await settle({
+          positionId: positions[index].id,
+          rate: leg.rate,
+          fundingTime: now
+        });
+        assert.equal(result.skipped, false);
+      }
+    }
+    const { account } = await close({ positionIds: positions.map((p) => p.id) });
+    assert.equal(estimate.breakEvenCycles, 4);
+    assert.equal(account.equity, cycles === 1 ? 9997.02 : 10001.28);
+    assert.equal(account.equity, 10000 + estimate.netProfit);
+  }
+});

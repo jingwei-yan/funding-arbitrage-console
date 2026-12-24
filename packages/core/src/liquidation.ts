@@ -1,26 +1,21 @@
-import type {
-  LiquidationInput,
-  LiquidationResult,
-  RiskLevel,
-  Side
-} from "./types.js";
+import type { LiquidationInput, LiquidationResult, RiskLevel, Side } from "./types.js";
 
 export function calculateLiquidationPrice(input: LiquidationInput): number {
   const { side, markPrice, leverage, margin, maintMarginRate } = input;
 
-  if (markPrice <= 0) {
+  if (!Number.isFinite(markPrice) || markPrice <= 0) {
     throw new Error("markPrice must be greater than 0");
   }
 
-  if (leverage <= 0) {
+  if (!Number.isFinite(leverage) || leverage <= 0) {
     throw new Error("leverage must be greater than 0");
   }
 
-  if (margin <= 0) {
+  if (!Number.isFinite(margin) || margin <= 0) {
     throw new Error("margin must be greater than 0");
   }
 
-  if (maintMarginRate < 0) {
+  if (!Number.isFinite(maintMarginRate) || maintMarginRate < 0) {
     throw new Error("maintMarginRate must be greater than or equal to 0");
   }
 
@@ -31,11 +26,7 @@ export function calculateLiquidationPrice(input: LiquidationInput): number {
   return markPrice * (1 + 1 / leverage - maintMarginRate);
 }
 
-export function calculateSafetyBuffer(
-  markPrice: number,
-  liqPrice: number,
-  side: Side
-): number {
+export function calculateSafetyBuffer(markPrice: number, liqPrice: number, side: Side): number {
   if (side === "long") {
     return ((markPrice - liqPrice) / markPrice) * 100;
   }
@@ -43,10 +34,7 @@ export function calculateSafetyBuffer(
   return ((liqPrice - markPrice) / markPrice) * 100;
 }
 
-export function getRiskLevel(
-  distancePercent: number,
-  leverage: number
-): RiskLevel {
+export function getRiskLevel(distancePercent: number, leverage: number): RiskLevel {
   if (distancePercent < 5) {
     return "critical";
   }
@@ -62,15 +50,9 @@ export function getRiskLevel(
   return "safe";
 }
 
-export function calculateLiquidation(
-  input: LiquidationInput
-): LiquidationResult {
+export function calculateLiquidation(input: LiquidationInput): LiquidationResult {
   const liqPrice = calculateLiquidationPrice(input);
-  const distancePercent = calculateSafetyBuffer(
-    input.markPrice,
-    liqPrice,
-    input.side
-  );
+  const distancePercent = calculateSafetyBuffer(input.markPrice, liqPrice, input.side);
   const riskLevel = getRiskLevel(distancePercent, input.leverage);
   const result: LiquidationResult = {
     liqPrice,

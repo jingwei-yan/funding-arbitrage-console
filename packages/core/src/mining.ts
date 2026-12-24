@@ -158,10 +158,27 @@ export function judgeHedgeability(input: HedgeabilityInput): HedgeabilityVerdict
 }
 
 export function calculateCashCarryNetReturn(input: CashCarryInput): CashCarryResult {
-  if (input.holdingDays <= 0) {
+  if (!Number.isFinite(input.holdingDays) || input.holdingDays <= 0) {
     throw new Error("holdingDays must be greater than 0");
   }
 
+  const costs = [
+    input.openFeeRate,
+    input.closeFeeRate,
+    input.slippageBps,
+    input.borrowRatePerDay ?? 0
+  ];
+  if (
+    !Number.isFinite(input.notional) ||
+    input.notional <= 0 ||
+    !Number.isFinite(input.fundingRate) ||
+    !Number.isSafeInteger(input.cycles) ||
+    input.cycles < 0 ||
+    !Number.isFinite(input.basisPnl ?? 0) ||
+    costs.some((value) => !Number.isFinite(value) || value < 0)
+  ) {
+    throw new RangeError("Invalid cash and carry inputs");
+  }
   const grossFunding = input.notional * input.fundingRate * input.cycles;
   const basisPnl = input.basisPnl || 0;
   const openFees = input.notional * input.openFeeRate * 2;

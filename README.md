@@ -26,7 +26,7 @@ npm ci
 npm run dev
 ```
 
-打开 [工作台](http://localhost:5173) 和 [服务健康检查](http://localhost:3001/api/health)。先看数据来源。`partial` 表示部分行情可用，`mock` 和 `fallback_snapshot` 表示教学数据。离线时标准教学和机会挖掘各有样例，两页的费率可能不同。
+打开 [工作台](http://localhost:5173) 和 [服务健康检查](http://localhost:3001/api/health)。先看数据来源。`partial` 表示部分行情可用，`mock` 和 `fallback_snapshot` 表示教学数据。离线时标准教学和机会挖掘使用同一组样例，两个页面的筛选条件不同。
 
 ## 从费差到账本
 

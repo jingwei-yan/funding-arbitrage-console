@@ -1,18 +1,5 @@
-export type ExchangeId = "binance" | "bybit" | "okx" | "gate";
-
-export type FundingRate = {
-  exchange: ExchangeId;
-  symbol: string;
-  rate: number;
-  predictedNextRate?: number;
-  intervalHours: number;
-  nextFundingTime?: number;
-  markPrice?: number;
-  quoteVolume24h?: number;
-  makerFee: number;
-  takerFee: number;
-};
-
+import type { ExchangeId, FundingRate } from "@funding-arbitrage-console/core";
+export type { ExchangeId, FundingRate } from "@funding-arbitrage-console/core";
 export type Ticker = {
   exchange: ExchangeId;
   symbol: string;
@@ -35,8 +22,4 @@ export interface Exchange {
   getFundingRates(symbols?: string[]): Promise<FundingRate[]>;
   getTicker(symbol: string): Promise<Ticker>;
   getMarketMeta(symbol: string): Promise<MarketMeta>;
-  getBalance(): Promise<never>;
-  getPositions(): Promise<never>;
-  createOrder(): Promise<never>;
-  cancelOrder(): Promise<never>;
 }

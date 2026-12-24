@@ -1,25 +1,22 @@
 import type {
+  PaperSnapshot,
+  OpenPaperArbitragePositionParams as OpenPaperPositionPayload,
+  ClosePaperPositionPairParams as ClosePaperPositionsPayload
+} from "@funding-arbitrage-console/core";
+import type {
   AgentMode,
   AgentResponse,
-  FundingRatesResponse,
   MiningResponse,
   FundingSettlement,
-  LedgerEvent,
   OpportunitiesResponse,
   PaperAccount,
   PaperPosition,
-  PaperTrade,
-  Side,
-  StrategyType
+  PaperTrade
 } from "../types";
 
 type OpportunitiesParams = {
   sort: "spread" | "netEdge";
   threshold?: number;
-  includeLowLiquidity?: boolean;
-};
-
-type FundingRatesParams = {
   includeLowLiquidity?: boolean;
 };
 
@@ -82,57 +79,21 @@ export async function fetchMiningOpportunities(params: MiningParams = {}): Promi
   return request<MiningResponse>(`/api/mining/opportunities${query ? `?${query}` : ""}`);
 }
 
-export async function fetchFundingRates(
-  params: FundingRatesParams = {}
-): Promise<FundingRatesResponse> {
-  const searchParams = new URLSearchParams();
-
-  if (params.includeLowLiquidity !== undefined) {
-    searchParams.set("includeLowLiquidity", String(params.includeLowLiquidity));
-  }
-
-  const query = searchParams.toString();
-  return request<FundingRatesResponse>(`/api/funding-rates${query ? `?${query}` : ""}`);
-}
-
 type ApiResponse<T> = {
   ok: boolean;
   data: T;
   error?: string;
 };
 
-type OpenPaperPositionPayload = {
-  symbol: string;
-  samplePrice?: boolean;
-  legA: { exchange: string; side: Side; rate?: number };
-  legB: { exchange: string; side: Side; rate?: number };
-  notional?: number;
-  leverage?: number;
-  marginPerLeg?: number;
-  feeRate?: number;
-  slippageBps?: number;
-  maintMarginRate?: number;
-  strategyType?: StrategyType;
-  borrowRatePerDay?: number;
-  holdingDays?: number;
-  basisPnl?: number;
-};
-
-type ClosePaperPositionsPayload = {
-  positionIds: string[];
-  feeRate?: number;
-  slippageBps?: number;
-};
+export function fetchPaperSnapshot() {
+  return requestData<PaperSnapshot>("/api/paper/snapshot");
+}
 
 type SettlePaperFundingPayload = {
   positionId?: string;
   fundingTime?: number;
   rate?: number;
 };
-
-export async function fetchPaperAccount(): Promise<PaperAccount> {
-  return requestData<PaperAccount>("/api/paper/account");
-}
 
 export async function resetPaperAccount() {
   return requestData<{
@@ -143,24 +104,8 @@ export async function resetPaperAccount() {
   }>("/api/paper/reset", { method: "POST" });
 }
 
-export async function fetchPaperPositions(): Promise<PaperPosition[]> {
-  return requestData<PaperPosition[]>("/api/paper/positions");
-}
-
 export async function fetchOpenPaperPositions(): Promise<PaperPosition[]> {
   return requestData<PaperPosition[]>("/api/paper/positions/open");
-}
-
-export async function fetchPaperTrades(): Promise<PaperTrade[]> {
-  return requestData<PaperTrade[]>("/api/paper/trades");
-}
-
-export async function fetchFundingSettlements(): Promise<FundingSettlement[]> {
-  return requestData<FundingSettlement[]>("/api/paper/funding-settlements");
-}
-
-export async function fetchPaperLedger(): Promise<LedgerEvent[]> {
-  return requestData<LedgerEvent[]>("/api/paper/ledger");
 }
 
 export async function openPaperPosition(payload: OpenPaperPositionPayload) {

@@ -1,10 +1,10 @@
+import type { AgentMode } from "@funding-arbitrage-console/core";
 import { bodyObject } from "../errors.js";
 import { Router, type Request, type Response } from "express";
 import { explainWithAgent } from "../services/coachAgent.js";
 
 export const agentRouter = Router();
 
-type AgentMode = "opportunity" | "trap" | "simulation_plan" | "paper_summary";
 const supportedModes = new Set<AgentMode>([
   "opportunity",
   "trap",

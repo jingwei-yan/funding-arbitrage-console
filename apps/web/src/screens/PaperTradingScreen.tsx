@@ -1,13 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   checkPaperLiquidations,
   closePaperPositions,
-  fetchFundingSettlements,
-  fetchOpenPaperPositions,
-  fetchPaperAccount,
-  fetchPaperLedger,
-  fetchPaperPositions,
-  fetchPaperTrades,
+  fetchPaperSnapshot,
   openPaperPosition,
   refreshPaperPrices,
   resetPaperAccount,
@@ -18,26 +13,24 @@ import { FormField } from "../components/FormField";
 import { LedgerTable } from "../components/LedgerTable";
 import { PaperControls } from "../components/PaperControls";
 import { PositionCard } from "../components/PositionCard";
-import type {
-  FundingSettlement,
-  LedgerEvent,
-  PaperAccount,
-  PaperPosition,
-  PaperSeed,
-  PaperTrade
-} from "../types";
+import type { PaperPosition, PaperSeed } from "../types";
+import type { PaperSnapshot } from "@funding-arbitrage-console/core";
 
 type PaperTradingScreenProps = {
   seed: PaperSeed | null;
 };
 
 export function PaperTradingScreen({ seed }: PaperTradingScreenProps) {
-  const [account, setAccount] = useState<PaperAccount | null>(null);
-  const [positions, setPositions] = useState<PaperPosition[]>([]);
-  const [openPositions, setOpenPositions] = useState<PaperPosition[]>([]);
-  const [trades, setTrades] = useState<PaperTrade[]>([]);
-  const [fundingSettlements, setFundingSettlements] = useState<FundingSettlement[]>([]);
-  const [ledger, setLedger] = useState<LedgerEvent[]>([]);
+  const [snapshot, setSnapshot] = useState<PaperSnapshot | null>(null);
+  const {
+    account = null,
+    positions = [],
+    trades = [],
+    fundingSettlements = [],
+    ledger = []
+  } = snapshot ?? {};
+  const openPositions = useMemo(() => positions.filter((p) => p.status === "open"), [positions]);
+  const requestId = useRef(0);
   const [notional, setNotional] = useState("1000");
   const [leverage, setLeverage] = useState("3");
   const [slippageBps, setSlippageBps] = useState("5");
@@ -51,28 +44,17 @@ export function PaperTradingScreen({ seed }: PaperTradingScreenProps) {
 
   const loadPaperData = useCallback(async () => {
     setErrorMessage(null);
+    const id = ++requestId.current;
     setIsLoading(true);
 
     try {
-      const [accountData, positionData, openPositionData, tradeData, settlementData, ledgerData] =
-        await Promise.all([
-          fetchPaperAccount(),
-          fetchPaperPositions(),
-          fetchOpenPaperPositions(),
-          fetchPaperTrades(),
-          fetchFundingSettlements(),
-          fetchPaperLedger()
-        ]);
-      setAccount(accountData);
-      setPositions(positionData);
-      setOpenPositions(openPositionData);
-      setTrades(tradeData);
-      setFundingSettlements(settlementData);
-      setLedger(ledgerData);
+      const data = await fetchPaperSnapshot();
+      if (id === requestId.current) setSnapshot(data);
     } catch (error) {
+      if (id !== requestId.current) return;
       setErrorMessage(error instanceof Error ? error.message : "无法加载模拟盘数据");
     } finally {
-      setIsLoading(false);
+      if (id === requestId.current) setIsLoading(false);
     }
   }, []);
 
@@ -177,13 +159,8 @@ export function PaperTradingScreen({ seed }: PaperTradingScreenProps) {
       {isLoading ? <div className="loading-state">正在加载模拟盘...</div> : null}
 
       <section className="demo-hint-card">
-        <strong>演示前提示</strong>
-        <p>
-          建议演示前先点击「重置模拟账户」，将虚拟账户恢复到 10000 USDT，避免历史演示数据影响展示。
-        </p>
-        {account && account.equity !== 10000 ? (
-          <span>当前账户包含历史模拟记录，如需从干净状态开始，请重置账户。</span>
-        ) : null}
+        <strong>共享模拟账户</strong>
+        <p>重置会清空所有使用者的持仓、成交和资金流水，并将余额恢复至 10,000 USDT。</p>
       </section>
 
       <AccountSummary account={account} />
@@ -194,7 +171,7 @@ export function PaperTradingScreen({ seed }: PaperTradingScreenProps) {
           <span>{isWorking ? "处理中" : "模拟盘不接 API Key、不真实下单"}</span>
         </div>
         <PaperControls
-          disabled={isWorking}
+          disabled={isWorking || isLoading}
           onCheckLiquidations={() => void runAction(() => checkPaperLiquidations())}
           onRefresh={() => void loadPaperData()}
           onRefreshPrices={() => void runAction(() => refreshPaperPrices())}
@@ -270,7 +247,7 @@ export function PaperTradingScreen({ seed }: PaperTradingScreenProps) {
           </div>
           <button
             className="refresh-button paper-primary-action"
-            disabled={isWorking}
+            disabled={isWorking || isLoading}
             onClick={handleOpen}
             type="button"
           >
@@ -282,9 +259,15 @@ export function PaperTradingScreen({ seed }: PaperTradingScreenProps) {
       <section className="paper-panel">
         <div className="panel-heading">
           <h3>当前持仓</h3>
+          {pairToClose.length === 2 && (
+            <span>
+              优先平最早一组 · {pairToClose[0].symbol} ·{" "}
+              {pairToClose.map((p) => p.exchange).join(" / ")}
+            </span>
+          )}
           <button
             className="refresh-button"
-            disabled={pairToClose.length < 2 || isWorking}
+            disabled={pairToClose.length < 2 || isWorking || isLoading}
             onClick={handleClosePair}
             type="button"
           >
@@ -365,12 +348,12 @@ function findPairToClose(positions: PaperPosition[]): PaperPosition[] {
         candidate.pairId === position.pairId &&
         candidate.openedAt === position.openedAt
     );
-    if (pair.length >= 2) {
+    if (pair.length === 2) {
       return pair.slice(0, 2);
     }
   }
 
-  return sorted.slice(0, 2);
+  return [];
 }
 
 function formatPercent(value: number, digits: number): string {

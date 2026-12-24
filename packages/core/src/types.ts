@@ -77,6 +77,9 @@ export type PaperPosition = {
   openedAt: number;
   pairId?: string;
   samplePrice?: boolean;
+  unrealizedPnl?: number;
+  feeRate?: number;
+  slippageBps?: number;
   closedAt?: number;
   strategyType?: StrategyType;
   legType?: PaperLegType;

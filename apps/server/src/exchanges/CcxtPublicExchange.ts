@@ -5,8 +5,6 @@ import type { Exchange, ExchangeId, FundingRate, MarketMeta, Ticker } from "./ty
 const DEFAULT_MAKER_FEE = 0.0002;
 const DEFAULT_TAKER_FEE = 0.0006;
 const DEFAULT_INTERVAL_HOURS = 8;
-const PRIVATE_OPERATION_ERROR = "Private exchange operations are disabled.";
-
 type CcxtExchange = InstanceType<typeof ccxt.Exchange>;
 type CcxtMarket = {
   symbol?: string;
@@ -40,13 +38,6 @@ type CcxtTicker = {
   baseVolume?: number;
   info?: Record<string, unknown>;
 };
-
-export class NotImplementedError extends Error {
-  constructor() {
-    super(PRIVATE_OPERATION_ERROR);
-    this.name = "NotImplementedError";
-  }
-}
 
 export class CcxtPublicExchange implements Exchange {
   private readonly client: CcxtExchange;
@@ -122,22 +113,6 @@ export class CcxtPublicExchange implements Exchange {
       makerFee: this.makerFee,
       takerFee: this.takerFee
     };
-  }
-
-  async getBalance(): Promise<never> {
-    throw new NotImplementedError();
-  }
-
-  async getPositions(): Promise<never> {
-    throw new NotImplementedError();
-  }
-
-  async createOrder(): Promise<never> {
-    throw new NotImplementedError();
-  }
-
-  async cancelOrder(): Promise<never> {
-    throw new NotImplementedError();
   }
 
   private getExchangeClass(id: ExchangeId) {

@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from "express";
 import { bodyObject, InputError } from "../errors.js";
 import {
   getAccount,
+  getPaperSnapshot,
   listFundingSettlements,
   listLedgerEvents,
   listOpenPositions,
@@ -25,6 +26,7 @@ function respond(operation: () => Promise<unknown>): RequestHandler {
   };
 }
 
+paperRouter.get("/snapshot", respond(getPaperSnapshot));
 paperRouter.get("/account", respond(getAccount));
 paperRouter.get("/positions", respond(listPositions));
 paperRouter.get("/positions/open", respond(listOpenPositions));

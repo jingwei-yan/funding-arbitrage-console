@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchOpportunities } from "../api/client";
 import { DashboardMetricCard } from "../components/DashboardMetricCard";
 import { DataSourceBadge } from "../components/DataSourceBadge";
-import { MiniTrendCard } from "../components/MiniTrendCard";
 import { OpportunityTable } from "../components/OpportunityTable";
 import { RightRail } from "../components/RightRail";
 import { Tooltip } from "../components/Tooltip";
@@ -206,8 +205,6 @@ export function ScannerScreen({ onCalculate, onLiquidation, onPaperTrade }: Scan
         </div>
         <RightRail fakeCount={stats.fakeCount} source={source} />
       </section>
-
-      <MiniTrendCard />
 
       <EducationPanel defaultCollapsed title={scannerEducation.title}>
         <ul>

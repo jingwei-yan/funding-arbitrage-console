@@ -13,40 +13,24 @@ export function ProfitBill({ result }: ProfitBillProps) {
       </div>
       <div className="bill-lines">
         <BillLine
-          label="本周期 / 当前周期毛资金费收入"
+          label="持有期毛资金费"
           value={formatMoney(result.grossFunding)}
           tone={toneFor(result.grossFunding)}
         />
         <BillLine
-          label="所A 收/付"
+          label="A 腿资金费"
           value={formatMoney(result.legAFunding)}
           tone={toneFor(result.legAFunding)}
         />
         <BillLine
-          label="所B 收/付"
+          label="B 腿资金费"
           value={formatMoney(result.legBFunding)}
           tone={toneFor(result.legBFunding)}
         />
-        <BillLine
-          label="开仓手续费"
-          value={formatMoney(result.openFees)}
-          tone="cost"
-        />
-        <BillLine
-          label="平仓手续费"
-          value={formatMoney(result.closeFees)}
-          tone="cost"
-        />
-        <BillLine
-          label="总手续费"
-          value={formatMoney(result.totalFees)}
-          tone="cost"
-        />
-        <BillLine
-          label="滑点成本"
-          value={formatMoney(result.slippageCost)}
-          tone="cost"
-        />
+        <BillLine label="开仓手续费" value={formatMoney(result.openFees)} tone="cost" />
+        <BillLine label="平仓手续费" value={formatMoney(result.closeFees)} tone="cost" />
+        <BillLine label="总手续费" value={formatMoney(result.totalFees)} tone="cost" />
+        <BillLine label="滑点成本" value={formatMoney(result.slippageCost)} tone="cost" />
         <BillLine
           emphasize
           label="净收益"
@@ -57,9 +41,9 @@ export function ProfitBill({ result }: ProfitBillProps) {
           label="回本周期"
           value={result.breakEvenCycles === null ? "不可回本" : `${result.breakEvenCycles}`}
         />
-        <BillLine label="净年化" value={formatPercent(result.netApr, 2)} />
+        <BillLine label="净年化（按单腿本金外推）" value={formatPercent(result.netApr, 2)} />
       </div>
-      <p className="bill-note">手续费要付 4 次：两所各开各平。</p>
+      <p className="bill-note">两腿各开平一次，共四笔成交。回本周期假设费率不变。</p>
     </section>
   );
 }

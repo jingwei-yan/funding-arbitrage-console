@@ -1,52 +1,21 @@
+import { randomUUID } from "node:crypto";
 import {
-  calculateCashCarryNetReturn,
-  calculateCloseResult,
-  calculateLiquidation,
   calculateOpenCost,
-  roundMoney
-} from "@funding-arbitrage-console/core";
-import type {
-  PaperAccount,
-  PaperLegType,
-  PaperPosition,
-  Side,
-  StrategyType,
-  Trade
+  roundMoney,
+  type PaperAccount,
+  type PaperPosition,
+  type Side,
+  type Trade,
+  type OpenPaperArbitragePositionParams,
+  type ClosePaperPositionPairParams,
+  type PaperLegInput
 } from "@funding-arbitrage-console/core";
 import { getStore, saveStore, writePaper } from "../data/store.js";
-import { randomUUID } from "node:crypto";
 import { InputError } from "../errors.js";
 import type { ExchangeId } from "../exchanges/types.js";
 import { normalizeExchangeId, pairPrices } from "./paperMarket.js";
-
-export type PaperLegInput = {
-  exchange: string;
-  side: Side;
-  rate?: number;
-};
-
-export type OpenPaperArbitragePositionParams = {
-  symbol: string;
-  samplePrice?: boolean;
-  legA: PaperLegInput;
-  legB: PaperLegInput;
-  notional?: number;
-  leverage?: number;
-  marginPerLeg?: number;
-  feeRate?: number;
-  slippageBps?: number;
-  maintMarginRate?: number;
-  strategyType?: StrategyType;
-  borrowRatePerDay?: number;
-  holdingDays?: number;
-  basisPnl?: number;
-};
-
-export type ClosePaperPositionPairParams = {
-  positionIds: string[];
-  feeRate?: number;
-  slippageBps?: number;
-};
+import { defaultCosts, exitPair, samePair } from "./pairExit.js";
+import { createOpenTrade, createPosition } from "./paperEntries.js";
 
 export type PaperTradeResult = {
   account: PaperAccount;
@@ -56,12 +25,8 @@ export type PaperTradeResult = {
 
 const DEFAULT_NOTIONAL = 1000;
 const DEFAULT_LEVERAGE = 3;
-const DEFAULT_FEE_RATE = 0.0006;
-const DEFAULT_SLIPPAGE_BPS = 5;
 const DEFAULT_MAINT_MARGIN_RATE = 0.005;
-const DEFAULT_BORROW_RATE_PER_DAY = 0.0002;
-const DEFAULT_HOLDING_DAYS = 1;
-const DEFAULT_BASIS_PNL = 0;
+
 export async function openPaperArbitragePosition(
   params: OpenPaperArbitragePositionParams
 ): Promise<PaperTradeResult> {
@@ -70,15 +35,16 @@ export async function openPaperArbitragePosition(
   if (strategyType !== "cash_and_carry" && strategyType !== "cross_exchange_perp") {
     throw new InputError("Unsupported strategy");
   }
-  if (params.samplePrice !== undefined && typeof params.samplePrice !== "boolean")
+  if (params.samplePrice !== undefined && typeof params.samplePrice !== "boolean") {
     throw new InputError("Invalid price source");
+  }
   if (!Number.isFinite(params.basisPnl ?? 0)) throw new InputError("Invalid basis PnL");
   const symbol = requireNonEmptyString(params.symbol, "symbol");
   const notional = params.notional ?? DEFAULT_NOTIONAL;
   const leverage = params.leverage ?? DEFAULT_LEVERAGE;
   const margin = params.marginPerLeg ?? notional / leverage;
-  const feeRate = params.feeRate ?? DEFAULT_FEE_RATE;
-  const slippageBps = params.slippageBps ?? DEFAULT_SLIPPAGE_BPS;
+  const feeRate = params.feeRate ?? defaultCosts.feeRate;
+  const slippageBps = params.slippageBps ?? defaultCosts.slippageBps;
   const maintMarginRate = params.maintMarginRate ?? DEFAULT_MAINT_MARGIN_RATE;
   assertPositive("notional", notional);
   assertPositive("leverage", leverage);
@@ -92,9 +58,9 @@ export async function openPaperArbitragePosition(
 
   const cash = strategyType === "cash_and_carry";
   const carry = {
-    borrowRatePerDay: params.borrowRatePerDay ?? DEFAULT_BORROW_RATE_PER_DAY,
-    holdingDays: params.holdingDays ?? DEFAULT_HOLDING_DAYS,
-    basisPnl: params.basisPnl ?? DEFAULT_BASIS_PNL
+    borrowRatePerDay: params.borrowRatePerDay ?? defaultCosts.borrowRatePerDay,
+    holdingDays: params.holdingDays ?? defaultCosts.holdingDays,
+    basisPnl: params.basisPnl ?? 0
   };
   if (cash) {
     assertNonNegative("borrowRatePerDay", carry.borrowRatePerDay);
@@ -114,51 +80,49 @@ export async function openPaperArbitragePosition(
   );
   const cost = calculateOpenCost({ notional, feeRate, slippageBps });
   const capital = roundMoney(cash ? notional : margin) + roundMoney(margin);
-  const expenses = roundMoney(2 * (cost.fee + cost.slippageCost));
+  const expenses = roundMoney(2 * cost.totalCost);
   const required = roundMoney(capital + expenses);
 
   // Re-read available funds after price I/O while holding the write queue.
   return writePaper(async () => {
     const store = await getStore();
-    if (required > store.account.equity) throw new InputError("Insufficient paper equity");
+    if (!Number.isFinite(required) || required > store.account.equity)
+      throw new InputError("Insufficient paper equity");
     const now = Date.now();
     const pairId = randomUUID();
     const accountId = store.account.id;
-    const common = { accountId, symbol, notional, now };
-    const perp = {
-      ...common,
+    const common = {
+      pairId,
+      accountId,
+      symbol,
+      notional,
       leverage,
       margin,
       maintMarginRate,
       strategyType,
-      legType: "perp" as const
+      openedAt: now,
+      samplePrice: sample,
+      feeRate,
+      slippageBps,
+      ...(cash ? carry : {})
     };
-    const first = cash
-      ? createSpotPosition({ ...common, ...carry, exchange: legA.exchange, markPrice: prices[0] })
-      : createOpenPosition({ ...perp, ...legA, markPrice: prices[0], index: "A" });
-    const second = createOpenPosition({
-      ...perp,
-      ...legB,
-      ...(cash ? carry : {}),
-      side: cash ? "short" : legB.side,
-      markPrice: prices[1],
-      index: "B"
-    });
-    const positions = [first, second].map((position) => ({
-      ...position,
-      pairId,
-      samplePrice: sample
-    }));
-    const trades = positions.map((position, index) =>
-      createOpenTrade({
-        accountId,
-        position,
-        fee: cost.fee,
-        slippageCost: cost.slippageCost,
-        now,
-        index
+    const positions = [
+      createPosition({
+        ...common,
+        ...legA,
+        markPrice: prices[0],
+        legType: cash ? "spot" : "perp",
+        side: cash ? "long" : legA.side
+      }),
+      createPosition({
+        ...common,
+        ...legB,
+        markPrice: prices[1],
+        legType: "perp",
+        side: cash ? "short" : legB.side
       })
-    );
+    ];
+    const trades = positions.map((position) => createOpenTrade(position, cost));
     const account = {
       ...store.account,
       equity: roundMoney(store.account.equity - required),
@@ -182,8 +146,8 @@ export async function closePaperPositionPair(
     throw new InputError("A paper arbitrage pair must contain exactly two positions");
   }
 
-  const feeRate = params.feeRate ?? DEFAULT_FEE_RATE;
-  const slippageBps = params.slippageBps ?? DEFAULT_SLIPPAGE_BPS;
+  const feeRate = params.feeRate ?? defaultCosts.feeRate;
+  const slippageBps = params.slippageBps ?? defaultCosts.slippageBps;
   assertNonNegative("feeRate", feeRate);
   assertNonNegative("slippageBps", slippageBps);
 
@@ -193,10 +157,7 @@ export async function closePaperPositionPair(
   if (
     !a ||
     !b ||
-    a.accountId !== b.accountId ||
-    a.symbol !== b.symbol ||
-    a.pairId !== b.pairId ||
-    a.openedAt !== b.openedAt ||
+    !samePair(a, b) ||
     a.side === b.side ||
     initial.some((p) => p.status !== "open")
   ) {
@@ -209,259 +170,23 @@ export async function closePaperPositionPair(
     a.samplePrice ?? false
   );
   return writePaper(async () => {
-    const now = Date.now();
     const store = await getStore();
-    const positionsToClose = store.positions.filter((p) => ids.has(p.id) && p.status === "open");
-    if (positionsToClose.length !== 2) throw new InputError("Pair is no longer open");
-    const strategyType = getPairStrategyType(positionsToClose);
-    const cashCarryAdjustment =
-      strategyType === "cash_and_carry"
-        ? calculateCashCarryAdjustment(positionsToClose)
-        : { borrowCost: 0, basisPnl: 0 };
-    const closeTrades: Trade[] = [];
-    const closedPositions = positionsToClose.map((position, index) => {
-      const markPrice = markPrices[index];
-      const exitPrice = markPrice;
-      const closeResult = calculateCloseResult({
-        side: position.side,
-        entryPrice: position.entryPrice,
-        exitPrice,
-        notional: position.notional,
-        feeRate,
-        slippageBps
-      });
-      const adjustment =
-        strategyType === "cash_and_carry" && index === 0
-          ? roundMoney(cashCarryAdjustment.basisPnl - cashCarryAdjustment.borrowCost)
-          : 0;
-      const realizedPnl = roundMoney(closeResult.realizedPnl + adjustment);
-      const closedPosition: PaperPosition = {
-        ...position,
-        markPrice,
-        status: "closed",
-        closedAt: now
-      };
-      const meta: Record<string, unknown> = {
-        legType: position.legType
-      };
-      if (strategyType === "cash_and_carry" && index === 0) {
-        meta.borrowCost = cashCarryAdjustment.borrowCost;
-        meta.basisPnl = cashCarryAdjustment.basisPnl;
-        meta.borrowRatePerDay = position.borrowRatePerDay ?? DEFAULT_BORROW_RATE_PER_DAY;
-        meta.holdingDays = position.holdingDays ?? DEFAULT_HOLDING_DAYS;
-      }
-      closeTrades.push({
-        id: createId("paper-trade-close", now, index),
-        accountId: position.accountId,
-        positionId: position.id,
-        type: "close",
-        side: position.side,
-        symbol: position.symbol,
-        exchange: position.exchange,
-        price: roundMoney(exitPrice),
-        notional: position.notional,
-        fee: closeResult.fee,
-        slippageCost: closeResult.slippageCost,
-        realizedPnl,
-        createdAt: now,
-        strategyType,
-        legType: position.legType,
-        meta
-      });
-      return closedPosition;
-    });
-    const marginReturned = roundMoney(
-      closedPositions.reduce((total, position) => total + position.margin, 0)
+    const legs = store.positions.filter((p) => ids.has(p.id) && p.status === "open");
+    if (legs.length !== 2) throw new InputError("Pair is no longer open");
+    const result = exitPair(
+      store.account,
+      legs.map((leg, i) => ({ ...leg, markPrice: markPrices[i] })),
+      { feeRate: params.feeRate, slippageBps: params.slippageBps }
     );
-    const realizedPnl = roundMoney(
-      closeTrades.reduce((total, trade) => total + trade.realizedPnl, 0)
-    );
-    const closeFees = roundMoney(closeTrades.reduce((total, trade) => total + trade.fee, 0));
-    const account: PaperAccount = {
-      ...store.account,
-      equity: roundMoney(store.account.equity + marginReturned + realizedPnl),
-      realizedPnl: roundMoney(store.account.realizedPnl + realizedPnl),
-      totalFees: roundMoney(store.account.totalFees + closeFees)
-    };
-    const closedPositionById = new Map(
-      closedPositions.map((position) => [position.id, position] as const)
-    );
-
+    const closed = new Map(result.positions.map((p) => [p.id, p]));
     await saveStore({
       ...store,
-      account,
-      positions: store.positions.map((position) => closedPositionById.get(position.id) ?? position),
-      trades: [...store.trades, ...closeTrades]
+      account: result.account,
+      positions: store.positions.map((p) => closed.get(p.id) ?? p),
+      trades: [...store.trades, ...result.trades]
     });
-
-    return { account, positions: closedPositions, trades: closeTrades };
+    return result;
   });
-}
-
-function createOpenPosition(params: {
-  accountId: string;
-  exchange: ExchangeId;
-  symbol: string;
-  side: Side;
-  notional: number;
-  leverage: number;
-  margin: number;
-  maintMarginRate: number;
-  markPrice: number;
-  now: number;
-  index: string;
-  strategyType: StrategyType;
-  legType: PaperLegType;
-  borrowRatePerDay?: number;
-  holdingDays?: number;
-  basisPnl?: number;
-}): PaperPosition {
-  const entryPrice = params.markPrice;
-  const liquidation = calculateLiquidation({
-    side: params.side,
-    markPrice: entryPrice,
-    leverage: params.leverage,
-    margin: params.margin,
-    maintMarginRate: params.maintMarginRate
-  });
-
-  return withCashCarryFields(
-    {
-      id: createId("paper-position-" + params.index, params.now, 0),
-      accountId: params.accountId,
-      exchange: params.exchange,
-      symbol: params.symbol,
-      side: params.side,
-      notional: params.notional,
-      leverage: params.leverage,
-      entryPrice: roundMoney(entryPrice),
-      markPrice: roundMoney(params.markPrice),
-      margin: roundMoney(params.margin),
-      maintMarginRate: params.maintMarginRate,
-      liqPrice: roundMoney(liquidation.liqPrice),
-      status: "open",
-      openedAt: params.now,
-      strategyType: params.strategyType,
-      legType: params.legType
-    },
-    params
-  );
-}
-
-function createSpotPosition(params: {
-  accountId: string;
-  exchange: ExchangeId;
-  symbol: string;
-  notional: number;
-  markPrice: number;
-  now: number;
-  borrowRatePerDay: number;
-  holdingDays: number;
-  basisPnl: number;
-}): PaperPosition {
-  const entryPrice = params.markPrice;
-
-  return {
-    id: createId("paper-position-spot", params.now, 0),
-    accountId: params.accountId,
-    exchange: params.exchange,
-    symbol: params.symbol,
-    side: "long",
-    notional: params.notional,
-    leverage: 1,
-    entryPrice: roundMoney(entryPrice),
-    markPrice: roundMoney(params.markPrice),
-    margin: roundMoney(params.notional),
-    maintMarginRate: 0,
-    liqPrice: 0,
-    status: "open",
-    openedAt: params.now,
-    strategyType: "cash_and_carry",
-    legType: "spot",
-    borrowRatePerDay: params.borrowRatePerDay,
-    holdingDays: params.holdingDays,
-    basisPnl: params.basisPnl
-  };
-}
-
-function withCashCarryFields(
-  position: PaperPosition,
-  params: { borrowRatePerDay?: number; holdingDays?: number; basisPnl?: number }
-): PaperPosition {
-  if (position.strategyType !== "cash_and_carry") {
-    return position;
-  }
-
-  return {
-    ...position,
-    borrowRatePerDay: params.borrowRatePerDay,
-    holdingDays: params.holdingDays,
-    basisPnl: params.basisPnl
-  };
-}
-
-function createOpenTrade(params: {
-  accountId: string;
-  position: PaperPosition;
-  fee: number;
-  slippageCost: number;
-  now: number;
-  index: number;
-}): Trade {
-  return {
-    id: createId("paper-trade-open", params.now, params.index),
-    accountId: params.accountId,
-    positionId: params.position.id,
-    type: "open",
-    side: params.position.side,
-    symbol: params.position.symbol,
-    exchange: params.position.exchange,
-    price: params.position.entryPrice,
-    notional: params.position.notional,
-    fee: params.fee,
-    slippageCost: params.slippageCost,
-    realizedPnl: -roundMoney(params.fee + params.slippageCost),
-    createdAt: params.now,
-    strategyType: params.position.strategyType,
-    legType: params.position.legType,
-    meta: {
-      legType: params.position.legType,
-      borrowRatePerDay: params.position.borrowRatePerDay,
-      holdingDays: params.position.holdingDays,
-      basisPnl: params.position.basisPnl
-    }
-  };
-}
-
-function getPairStrategyType(positions: PaperPosition[]): StrategyType {
-  return positions.some((position) => position.strategyType === "cash_and_carry")
-    ? "cash_and_carry"
-    : "cross_exchange_perp";
-}
-
-function calculateCashCarryAdjustment(positions: PaperPosition[]): {
-  borrowCost: number;
-  basisPnl: number;
-} {
-  const base =
-    positions.find((position) => position.strategyType === "cash_and_carry") ?? positions[0];
-  const result = calculateCashCarryNetReturn({
-    notional: base.notional,
-    fundingRate: 0,
-    intervalHours: 8,
-    cycles: 0,
-    basisPnl: base.basisPnl ?? DEFAULT_BASIS_PNL,
-    openFeeRate: 0,
-    closeFeeRate: 0,
-    slippageBps: 0,
-    borrowRatePerDay: base.borrowRatePerDay ?? DEFAULT_BORROW_RATE_PER_DAY,
-    holdingDays: base.holdingDays ?? DEFAULT_HOLDING_DAYS
-  });
-
-  return {
-    borrowCost: roundMoney(result.borrowCost),
-    basisPnl: roundMoney(result.basisPnl)
-  };
 }
 
 function normalizeLeg(
@@ -504,8 +229,4 @@ function requireNonEmptyString(value: unknown, name: string): string {
   }
 
   return value.trim();
-}
-
-function createId(prefix: string, time: number, index: number): string {
-  return prefix + "-" + time + "-" + index + "-" + Math.random().toString(36).slice(2, 10);
 }

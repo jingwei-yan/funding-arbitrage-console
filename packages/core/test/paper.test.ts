@@ -151,21 +151,13 @@ describe("paper trading calculations", () => {
   });
 
   it("detects long liquidation", () => {
-    expect(
-      shouldLiquidate({ side: "long", markPrice: 90, liqPrice: 90 })
-    ).toBe(true);
-    expect(
-      shouldLiquidate({ side: "long", markPrice: 91, liqPrice: 90 })
-    ).toBe(false);
+    expect(shouldLiquidate({ side: "long", markPrice: 90, liqPrice: 90 })).toBe(true);
+    expect(shouldLiquidate({ side: "long", markPrice: 91, liqPrice: 90 })).toBe(false);
   });
 
   it("detects short liquidation", () => {
-    expect(
-      shouldLiquidate({ side: "short", markPrice: 110, liqPrice: 110 })
-    ).toBe(true);
-    expect(
-      shouldLiquidate({ side: "short", markPrice: 109, liqPrice: 110 })
-    ).toBe(false);
+    expect(shouldLiquidate({ side: "short", markPrice: 110, liqPrice: 110 })).toBe(true);
+    expect(shouldLiquidate({ side: "short", markPrice: 109, liqPrice: 110 })).toBe(false);
   });
 
   it("applies funding without mutating the original account", () => {
@@ -213,15 +205,11 @@ describe("paper trading calculations", () => {
     });
 
     expect(next.equity).toBeCloseTo(1000 + closeResult.realizedPnl);
-    expect(next.equity).not.toBeCloseTo(
-      1000 + closeResult.realizedPnl - closeResult.slippageCost
-    );
+    expect(next.equity).not.toBeCloseTo(1000 + closeResult.realizedPnl - closeResult.slippageCost);
   });
 
   it("throws on invalid numeric inputs", () => {
-    expect(() =>
-      calculateOpenCost({ notional: -1, feeRate: 0, slippageBps: 0 })
-    ).toThrow(Error);
+    expect(() => calculateOpenCost({ notional: -1, feeRate: 0, slippageBps: 0 })).toThrow(Error);
     expect(() =>
       calculateCloseResult({
         side: "long",
@@ -240,8 +228,22 @@ describe("paper trading calculations", () => {
         notional: 1000
       })
     ).toThrow(Error);
-    expect(() =>
-      shouldLiquidate({ side: "long", markPrice: 100, liqPrice: 0 })
-    ).toThrow(Error);
+    expect(() => shouldLiquidate({ side: "long", markPrice: 100, liqPrice: 0 })).toThrow(Error);
   });
+});
+
+it("rejects non-finite amounts before they reach the account", () => {
+  for (const invalid of [NaN, Infinity, -Infinity]) {
+    expect(() => calculateOpenCost({ notional: invalid, feeRate: 0, slippageBps: 0 })).toThrow();
+    expect(() =>
+      calculateCloseResult({
+        side: "long",
+        entryPrice: 100,
+        exitPrice: invalid,
+        notional: 100,
+        feeRate: 0,
+        slippageBps: 0
+      })
+    ).toThrow();
+  }
 });

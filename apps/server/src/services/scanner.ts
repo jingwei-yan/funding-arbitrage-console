@@ -3,39 +3,13 @@ import {
   calculateNetEdge,
   calculateSpread
 } from "@funding-arbitrage-console/core";
+import type { ArbOpportunity, Liquidity as LiquidityLevel } from "@funding-arbitrage-console/core";
 import { readMarket } from "./marketSnapshot.js";
-import type { ExchangeId, FundingRate } from "../exchanges/types.js";
+import type { FundingRate } from "../exchanges/types.js";
 import { mockFundingRates } from "../mock/mockData.js";
 
 export type ScanSource = "live" | "partial" | "mock";
-export type LiquidityLevel = "high" | "mid" | "low";
 export type OpportunitySort = "spread" | "netEdge";
-
-export type ArbOpportunity = {
-  markPrice?: number;
-  samplePrice?: boolean;
-  symbol: string;
-  legA: {
-    exchange: ExchangeId;
-    rate: number;
-    side: "long" | "short";
-  };
-  legB: {
-    exchange: ExchangeId;
-    rate: number;
-    side: "long" | "short";
-  };
-  spread: number;
-  netEdge: number;
-  predictedSpread?: number;
-  estApr: number;
-  netApr: number;
-  liquidity: LiquidityLevel;
-  intervalHours: number;
-  nextFundingTime?: number;
-  fakeOpportunity: boolean;
-  direction: string;
-};
 
 export type ScanOptions = {
   sort?: OpportunitySort;

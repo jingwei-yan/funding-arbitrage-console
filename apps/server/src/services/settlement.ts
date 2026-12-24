@@ -3,7 +3,7 @@ import {
   calculateFundingSettlementAmount
 } from "@funding-arbitrage-console/core";
 import type { FundingSettlement, PaperAccount } from "@funding-arbitrage-console/core";
-import { getStore, saveStore, writePaper, type ServerPaperPosition } from "../data/store.js";
+import { getStore, saveStore, writePaper } from "../data/store.js";
 import { CcxtPublicExchange } from "../exchanges/CcxtPublicExchange.js";
 import { normalizeExchangeId } from "./paperMarket.js";
 import { InputError } from "../errors.js";

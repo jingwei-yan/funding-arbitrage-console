@@ -18,7 +18,7 @@ const CATEGORY_COPY: Record<MiningCategory, { title: string; description: string
   },
   conditional: {
     title: "有条件",
-    description: "借贷可得性、流动性或保证金风险仍需确认"
+    description: "单周期费差未覆盖手续费，或对冲条件仍需确认"
   },
   trap: {
     title: "陷阱",

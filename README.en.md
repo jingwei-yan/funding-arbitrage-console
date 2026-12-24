@@ -26,7 +26,7 @@ npm ci
 npm run dev
 ```
 
-Open the [workbench](http://localhost:5173) and [health endpoint](http://localhost:3001/api/health). Check the source label. `partial` means some feeds are unavailable. `mock` and `fallback_snapshot` identify teaching data. The scanner and mining screen use separate offline examples and can show different rates.
+Open the [workbench](http://localhost:5173) and [health endpoint](http://localhost:3001/api/health). Check the source label. `partial` means some feeds are unavailable. `mock` and `fallback_snapshot` identify teaching data. The scanner and mining screen apply different filters to the same offline quotes.
 
 ## From spreads to ledger entries
 

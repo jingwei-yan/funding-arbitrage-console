@@ -5,19 +5,12 @@ import { randomUUID } from "node:crypto";
 import { config } from "../config.js";
 import type {
   FundingSettlement,
+  LedgerEvent,
+  PaperSnapshot,
   PaperAccount,
   PaperPosition,
   Trade
 } from "@funding-arbitrage-console/core";
-
-export type LedgerEvent = {
-  id: string;
-  type: "trade" | "funding";
-  time: number;
-  title: string;
-  amount: number;
-  meta?: Record<string, unknown>;
-};
 
 export type SettlementCursor = {
   positionId: string;
@@ -25,13 +18,9 @@ export type SettlementCursor = {
   createdAt: number;
 };
 
-export type ServerPaperPosition = PaperPosition & {
-  unrealizedPnl?: number;
-};
-
 export type PaperStore = {
   account: PaperAccount;
-  positions: ServerPaperPosition[];
+  positions: PaperPosition[];
   trades: Trade[];
   fundingSettlements: FundingSettlement[];
   settlementCursors: SettlementCursor[];
@@ -134,12 +123,12 @@ export async function resetAccount(): Promise<PaperStore> {
   });
 }
 
-export async function listPositions(): Promise<ServerPaperPosition[]> {
+export async function listPositions(): Promise<PaperPosition[]> {
   const store = await getStore();
   return store.positions;
 }
 
-export async function listOpenPositions(): Promise<ServerPaperPosition[]> {
+export async function listOpenPositions(): Promise<PaperPosition[]> {
   const positions = await listPositions();
   return positions.filter((position) => position.status === "open");
 }
@@ -156,6 +145,16 @@ export async function listFundingSettlements(): Promise<FundingSettlement[]> {
 
 export async function listLedgerEvents(): Promise<LedgerEvent[]> {
   const store = await getStore();
+  return buildLedger(store);
+}
+
+export async function getPaperSnapshot(): Promise<PaperSnapshot> {
+  const store = await getStore();
+  const { account, positions, trades, fundingSettlements } = store;
+  return { account, positions, trades, fundingSettlements, ledger: buildLedger(store) };
+}
+
+function buildLedger(store: PaperStore): LedgerEvent[] {
   const tradeEvents = store.trades.map<LedgerEvent>((trade) => ({
     id: trade.id,
     type: "trade",
