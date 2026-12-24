@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchOpportunities } from "../api/client";
 import { DashboardMetricCard } from "../components/DashboardMetricCard";
 import { DataSourceBadge } from "../components/DataSourceBadge";
-import { MiniTrendCard } from "../components/MiniTrendCard";
 import { OpportunityTable } from "../components/OpportunityTable";
 import { RightRail } from "../components/RightRail";
 import { Tooltip } from "../components/Tooltip";
@@ -20,11 +19,7 @@ type ScannerScreenProps = {
   onPaperTrade: (opportunity: ArbOpportunity) => void;
 };
 
-export function ScannerScreen({
-  onCalculate,
-  onLiquidation,
-  onPaperTrade
-}: ScannerScreenProps) {
+export function ScannerScreen({ onCalculate, onLiquidation, onPaperTrade }: ScannerScreenProps) {
   const [sort, setSort] = useState<SortMode>("spread");
   const [includeLowLiquidity, setIncludeLowLiquidity] = useState(false);
   const [source, setSource] = useState<ApiSource>("mock");
@@ -35,8 +30,10 @@ export function ScannerScreen({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const requestId = useRef(0);
   const loadOpportunities = useCallback(
     async (mode: "initial" | "refresh" = "refresh") => {
+      const current = ++requestId.current;
       setErrorMessage(null);
       if (mode === "initial") {
         setIsLoading(true);
@@ -49,17 +46,19 @@ export function ScannerScreen({
           sort,
           includeLowLiquidity
         });
+        if (current !== requestId.current) return;
         setSource(response.source);
         setUpdatedAt(response.updatedAt);
         setErrors(response.errors);
         setOpportunities(response.data);
       } catch (error) {
-        setErrorMessage(
-          error instanceof Error ? error.message : "无法加载套利机会"
-        );
+        if (current !== requestId.current) return;
+        setErrorMessage(error instanceof Error ? error.message : "无法加载套利机会");
       } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
+        if (current === requestId.current) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
     [includeLowLiquidity, sort]
@@ -78,23 +77,14 @@ export function ScannerScreen({
   }, [loadOpportunities]);
 
   const stats = useMemo(() => {
-    const maxSpread = Math.max(0, ...opportunities.map((item) => item.spread));
-    const maxNetEdge = Math.max(
-      0,
-      ...opportunities.map((item) => item.netEdge)
-    );
-    const fakeCount = opportunities.filter((item) => item.fakeOpportunity)
-      .length;
+    const fakeCount = opportunities.filter((item) => item.fakeOpportunity).length;
     const averageSpread = opportunities.length
-      ? opportunities.reduce((total, item) => total + item.spread, 0) /
-        opportunities.length
+      ? opportunities.reduce((total, item) => total + item.spread, 0) / opportunities.length
       : 0;
 
     return {
       averageSpread,
       opportunityCount: opportunities.length,
-      maxSpread,
-      maxNetEdge,
       fakeCount
     };
   }, [opportunities]);
@@ -106,15 +96,9 @@ export function ScannerScreen({
           <span className="section-kicker">标准教学</span>
           <h2>标准教学 · Standard Learning</h2>
           <p>
-            实时分析跨交易所资金费率差，优先展示费差、净费差、结算周期和模拟盘可用性。
+            同一标的的两边费率统一折算至 8
+            小时。净费差扣除双腿开平仓手续费，滑点在收益计算页单独估算。
           </p>
-        </div>
-        <div className="dashboard-filter-row" aria-label="静态筛选">
-          <button type="button">全部资产</button>
-          <button type="button">交易所</button>
-          <button className="dashboard-apply-button" type="button">
-            应用筛选
-          </button>
         </div>
       </section>
 
@@ -131,7 +115,7 @@ export function ScannerScreen({
           value={includeLowLiquidity ? "全部流动性" : "中高流动性"}
         />
         <DashboardMetricCard
-          detail={`${stats.fakeCount} 个扣费后为负`}
+          detail={`${stats.fakeCount} 个扣费后非正`}
           label="机会数量"
           tone={stats.opportunityCount > 0 ? "positive" : "warning"}
           value={stats.opportunityCount}
@@ -139,7 +123,7 @@ export function ScannerScreen({
         <DashboardMetricCard
           detail={updatedAt ? `更新于 ${formatDateTime(updatedAt)}` : "等待中"}
           label="数据来源"
-          value={<DataSourceBadge source={source} />}
+          value={updatedAt ? <DataSourceBadge source={source} /> : "等待报价"}
         />
       </section>
 
@@ -160,10 +144,8 @@ export function ScannerScreen({
         </div>
       ) : null}
 
-      {source === "mock" ? (
-        <div className="notice notice--mock">
-          当前机会榜使用 fallback 演示数据。公开行情读取链路已接入，但当前环境无法同时获取两个以上交易所数据，因此使用演示快照保证流程可展示。
-        </div>
+      {updatedAt && source === "mock" ? (
+        <div className="notice notice--mock">未取得有效公开报价，当前仅展示样例数据。</div>
       ) : null}
 
       <section className="dashboard-body-grid">
@@ -194,9 +176,7 @@ export function ScannerScreen({
                 <label className="toggle-control">
                   <input
                     checked={includeLowLiquidity}
-                    onChange={(event) =>
-                      setIncludeLowLiquidity(event.currentTarget.checked)
-                    }
+                    onChange={(event) => setIncludeLowLiquidity(event.currentTarget.checked)}
                     type="checkbox"
                   />
                   <span>包含低流动性</span>
@@ -226,8 +206,6 @@ export function ScannerScreen({
         <RightRail fakeCount={stats.fakeCount} source={source} />
       </section>
 
-      <MiniTrendCard />
-
       <EducationPanel defaultCollapsed title={scannerEducation.title}>
         <ul>
           {scannerEducation.points.map((point) => (
@@ -236,10 +214,10 @@ export function ScannerScreen({
         </ul>
         <p>
           <Tooltip
-            label="结算周期"
+            label="比较窗口"
             text="资金费率结算间隔，常见为 8 小时，也可能因交易所或品种而不同。"
           />
-          越短，同样费差年化后越高，但也更依赖费率持续性。
+          折算值用于比较，不代表两边会在同一时刻结算。
         </p>
       </EducationPanel>
     </main>

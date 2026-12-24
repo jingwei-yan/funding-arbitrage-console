@@ -1,5 +1,4 @@
-import React from "react";
-import { useState } from "react";
+import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AppShell } from "./components/AppShell";
 import { AICoachScreen } from "./screens/AICoachScreen";
@@ -7,7 +6,6 @@ import { RiskModal } from "./components/RiskModal";
 import { CalculatorScreen } from "./screens/CalculatorScreen";
 import { EducationScreen } from "./screens/EducationScreen";
 import { LiquidationScreen } from "./screens/LiquidationScreen";
-import { LiveAccountComingSoon } from "./screens/LiveAccountComingSoon";
 import { MonitorScreen } from "./screens/MonitorScreen";
 import { OpportunityMiningScreen } from "./screens/OpportunityMiningScreen";
 import { PaperTradingScreen } from "./screens/PaperTradingScreen";
@@ -23,11 +21,8 @@ import "./style.css";
 
 function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("opportunityMining");
-  const [calculatorSeed, setCalculatorSeed] = useState<CalculatorSeed | null>(
-    null
-  );
-  const [liquidationSeed, setLiquidationSeed] =
-    useState<LiquidationSeed | null>(null);
+  const [calculatorSeed, setCalculatorSeed] = useState<CalculatorSeed | null>(null);
+  const [liquidationSeed, setLiquidationSeed] = useState<LiquidationSeed | null>(null);
   const [paperSeed, setPaperSeed] = useState<PaperSeed | null>(null);
 
   function handleCalculate(opportunity: ArbOpportunity) {
@@ -46,7 +41,7 @@ function App() {
   function handleLiquidation(opportunity: ArbOpportunity) {
     setLiquidationSeed({
       symbol: opportunity.symbol,
-      markPrice: 50000,
+      markPrice: opportunity.markPrice ?? 0,
       legA: {
         side: opportunity.legA.side
       },
@@ -97,7 +92,6 @@ function App() {
         ) : null}
         {activeTab === "paper" ? <PaperTradingScreen seed={paperSeed} /> : null}
         {activeTab === "monitor" ? <MonitorScreen /> : null}
-        {activeTab === "liveAccount" ? <LiveAccountComingSoon /> : null}
         {activeTab === "education" ? <EducationScreen /> : null}
         {activeTab === "aiCoach" ? <AICoachScreen /> : null}
       </AppShell>

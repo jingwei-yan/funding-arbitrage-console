@@ -41,7 +41,7 @@ export function MiningOpportunityTable({
         </thead>
         <tbody>
           {opportunities.map((opportunity) => {
-            const adapted = toArbOpportunity(opportunity);
+            const adapted = opportunity.pair;
             return (
               <tr
                 className={category === "trap" ? "mining-row mining-row--trap" : "mining-row"}
@@ -60,13 +60,21 @@ export function MiningOpportunityTable({
                   {formatPercent(opportunity.dailyRate, 4)}
                 </td>
                 <td>{formatPercent(opportunity.annualizedRate, 2)}</td>
-                <td>{opportunity.change24h === undefined ? "-" : formatPercent(opportunity.change24h, 2)}</td>
                 <td>
-                  <span className={"strength-badge strength-badge--" + opportunity.singleSidedStrength}>
+                  {opportunity.change24h === undefined
+                    ? "-"
+                    : formatPercent(opportunity.change24h, 2)}
+                </td>
+                <td>
+                  <span
+                    className={"strength-badge strength-badge--" + opportunity.singleSidedStrength}
+                  >
                     {opportunity.singleSidedStrength}
                   </span>
                 </td>
-                <td><HedgeabilityBadge hedgeable={opportunity.hedgeability.hedgeable} /></td>
+                <td>
+                  <HedgeabilityBadge hedgeable={opportunity.hedgeability.hedgeable} />
+                </td>
                 <td>{formatStrategy(opportunity.strategyType)}</td>
                 <td className="mining-reason-cell">
                   {category === "trap" ? <strong>为什么是陷阱？</strong> : null}
@@ -76,19 +84,31 @@ export function MiningOpportunityTable({
                   ) : null}
                 </td>
                 <td>
-                  <div className="row-actions mining-actions">
-                    <button onClick={() => onCalculate(adapted)} type="button">去计算</button>
-                    <button onClick={() => onLiquidation(adapted)} type="button">看爆仓</button>
-                    <button
-                      disabled={category === "trap"}
-                      onClick={() => onPaperTrade(adapted)}
-                      title={category === "trap" ? "陷阱机会不可模拟建仓" : undefined}
-                      type="button"
-                    >
-                      模拟建仓
-                    </button>
-                    {category === "trap" ? <small>陷阱机会不可模拟建仓</small> : null}
-                  </div>
+                  {adapted ? (
+                    <div className="row-actions mining-actions">
+                      <small>
+                        {adapted.legA.exchange} / {adapted.legB.exchange} · 8h 净费差{" "}
+                        {formatPercent(adapted.netEdge, 4)}
+                      </small>
+                      <button onClick={() => onCalculate(adapted)} type="button">
+                        去计算
+                      </button>
+                      <button onClick={() => onLiquidation(adapted)} type="button">
+                        看爆仓
+                      </button>
+                      <button
+                        disabled={category === "trap"}
+                        onClick={() => onPaperTrade(adapted)}
+                        title={category === "trap" ? "陷阱机会不可模拟建仓" : undefined}
+                        type="button"
+                      >
+                        模拟建仓
+                      </button>
+                      {category === "trap" ? <small>陷阱机会不可模拟建仓</small> : null}
+                    </div>
+                  ) : (
+                    <small>缺少同标的对冲报价</small>
+                  )}
                 </td>
               </tr>
             );
@@ -97,46 +117,6 @@ export function MiningOpportunityTable({
       </table>
     </div>
   );
-}
-
-function toArbOpportunity(opportunity: MinedOpportunity): ArbOpportunity {
-  const receiveSide = opportunity.rawRate >= 0 ? "short" : "long";
-  const hedgeSide = receiveSide === "short" ? "long" : "short";
-
-  return {
-    symbol: opportunity.symbol,
-    legA: {
-      exchange: opportunity.exchange,
-      rate: opportunity.rawRate,
-      side: receiveSide
-    },
-    legB: {
-      exchange: fallbackHedgeExchange(opportunity.exchange),
-      rate: 0,
-      side: hedgeSide
-    },
-    spread: Math.abs(opportunity.rawRate),
-    netEdge: Math.abs(opportunity.rawRate),
-    estApr: Math.abs(opportunity.annualizedRate),
-    netApr: Math.abs(opportunity.annualizedRate),
-    liquidity: opportunity.hedgeability.liquidityOk ? "mid" : "low",
-    intervalHours: opportunity.intervalHours,
-    fakeOpportunity: opportunity.category === "trap",
-    direction: formatSide(receiveSide) + " " + opportunity.exchange + " / " + formatSide(hedgeSide) + " 对冲腿",
-    strategyType: opportunity.strategyType
-  };
-}
-
-function formatSide(side: "long" | "short"): string {
-  return side === "long" ? "多头" : "空头";
-}
-
-function fallbackHedgeExchange(exchange: MinedOpportunity["exchange"]): MinedOpportunity["exchange"] {
-  if (exchange !== "binance") {
-    return "binance";
-  }
-
-  return "bybit";
 }
 
 function formatPercent(value: number, digits: number): string {

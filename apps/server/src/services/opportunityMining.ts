@@ -1,37 +1,16 @@
+import { buildOpportunities } from "./scanner.js";
+import { mockFundingRates } from "../mock/mockData.js";
 import {
   buildDiscoveryCandidate,
   isExtremeFundingRate,
-  judgeHedgeability
+  judgeHedgeability,
+  type ArbOpportunity,
+  type FundingRate,
+  type MinedOpportunity,
+  type MiningSource,
+  type StrategyType
 } from "@funding-arbitrage-console/core";
-import type {
-  DiscoveryCandidate,
-  HedgeabilityInput,
-  HedgeabilityVerdict,
-  StrategyType
-} from "@funding-arbitrage-console/core";
-import { CcxtPublicExchange } from "../exchanges/CcxtPublicExchange.js";
-import type { ExchangeId, FundingRate } from "../exchanges/types.js";
-
-export type MiningSource = "live" | "partial" | "fallback_snapshot";
-export type MiningCategory = "true" | "conditional" | "trap";
-
-export type MinedOpportunity = {
-  symbol: string;
-  exchange: string;
-  rawRate: number;
-  intervalHours: number;
-  dailyRate: number;
-  annualizedRate: number;
-  change24h?: number;
-  intervalShortened: boolean;
-  trendDirection: "long_crowded" | "short_crowded";
-  singleSidedStrength: "mild" | "clear" | "severe";
-  hedgeability: HedgeabilityVerdict;
-  category: MiningCategory;
-  strategyType: StrategyType;
-  reason: string;
-};
-
+import { readMarket } from "./marketSnapshot.js";
 export type MineOpportunitiesParams = {
   threshold?: number;
   limit?: number;
@@ -45,7 +24,6 @@ export type MiningResult = {
   data: MinedOpportunity[];
 };
 
-const EXCHANGE_IDS: ExchangeId[] = ["binance", "bybit", "okx", "gate"];
 const DEFAULT_THRESHOLD = 0.003;
 const DEFAULT_LIMIT = 50;
 const MIN_LIQUIDITY_USD = 10_000_000;
@@ -56,45 +34,20 @@ export async function mineOpportunities(
   const threshold = params.threshold ?? DEFAULT_THRESHOLD;
   const limit = params.limit ?? DEFAULT_LIMIT;
   const includeTraps = params.includeTraps ?? true;
-  const errors: Record<string, string> = {};
-  const settled = await Promise.allSettled(
-    EXCHANGE_IDS.map(async (exchangeId) => {
-      const exchange = new CcxtPublicExchange(exchangeId);
-      const rates = await exchange.getFundingRates();
-      return { exchangeId, rates };
-    })
-  );
-  const fundingRates: FundingRate[] = [];
+  const { fundingRates, errors, updatedAt } = await readMarket();
 
-  settled.forEach((result, index) => {
-    const exchangeId = EXCHANGE_IDS[index];
-    if (result.status === "fulfilled") {
-      fundingRates.push(...result.value.rates);
-      return;
-    }
-
-    errors[exchangeId] =
-      result.reason instanceof Error ? result.reason.message : String(result.reason);
-  });
-
-  if (fundingRates.length === 0) {
-    return {
-      source: "fallback_snapshot",
-      updatedAt: new Date().toISOString(),
-      errors,
-      data: applyResultOptions(buildFallbackSnapshot(), includeTraps, limit)
-    };
-  }
-
+  const sample = !fundingRates.length;
+  const rows = buildMinedOpportunities(sample ? mockFundingRates : fundingRates, threshold);
   return {
-    source: Object.keys(errors).length === 0 ? "live" : "partial",
-    updatedAt: new Date().toISOString(),
+    source: sample ? "fallback_snapshot" : Object.keys(errors).length ? "partial" : "live",
+    updatedAt,
     errors,
-    data: applyResultOptions(
-      buildMinedOpportunities(fundingRates, threshold),
-      includeTraps,
-      limit
-    )
+    data: rows
+      .filter((row) => includeTraps || row.category !== "trap")
+      .slice(0, Math.floor(limit))
+      .map((row) =>
+        sample && row.pair ? { ...row, pair: { ...row.pair, samplePrice: true } } : row
+      )
   };
 }
 
@@ -102,188 +55,49 @@ export function buildMinedOpportunities(
   fundingRates: FundingRate[],
   threshold = DEFAULT_THRESHOLD
 ): MinedOpportunity[] {
-  const symbolCounts = countSymbols(fundingRates);
+  const pairs = indexPairs(fundingRates);
 
   return fundingRates
-    .map((rate) => buildMinedOpportunity(rate, symbolCounts))
+    .map((rate) => buildMinedOpportunity(rate, pairs.get(rate.symbol + "@" + rate.exchange)))
     .filter((opportunity) => isExtremeFundingRate(opportunity.dailyRate, threshold))
     .sort((left, right) => Math.abs(right.dailyRate) - Math.abs(left.dailyRate));
 }
 
-function buildMinedOpportunity(
-  fundingRate: FundingRate,
-  symbolCounts: Map<string, number>
-): MinedOpportunity {
+function buildMinedOpportunity(fundingRate: FundingRate, pair?: ArbOpportunity): MinedOpportunity {
   const candidate = buildDiscoveryCandidate({
     symbol: fundingRate.symbol,
     exchange: fundingRate.exchange,
     rawRate: fundingRate.rate,
     intervalHours: fundingRate.intervalHours
   });
-  const secondLegExists = (symbolCounts.get(fundingRate.symbol) ?? 0) >= 2;
-  const liquidityOk = (fundingRate.quoteVolume24h ?? 0) >= MIN_LIQUIDITY_USD;
+  const strategyType: StrategyType = pair ? "cross_exchange_perp" : "cash_and_carry";
   const hedgeability = judgeHedgeability({
-    secondLegExists,
-    liquidityOk,
-    depthUsd: fundingRate.quoteVolume24h,
-    spotBorrowAvailable: undefined,
-    marginAssetRisk: "low"
-  });
-  const strategyType: StrategyType = secondLegExists
-    ? "cross_exchange_perp"
-    : "cash_and_carry";
-
-  return fromCandidate({
-    candidate,
-    hedgeability,
+    secondLegExists: !!pair,
     strategyType,
-    reason: buildReason(hedgeability, strategyType)
+    liquidityOk: pair
+      ? pair.liquidity !== "low"
+      : (fundingRate.quoteVolume24h ?? 0) >= MIN_LIQUIDITY_USD
   });
-}
-
-function buildFallbackSnapshot(): MinedOpportunity[] {
-  const trueHedgeability = judgeHedgeability({
-    secondLegExists: true,
-    liquidityOk: true,
-    depthUsd: 180_000_000,
-    spotBorrowAvailable: true,
-    spotBorrowRate: 0.0002,
-    marginAssetRisk: "low"
-  });
-  const conditionalHedgeability = judgeHedgeability({
-    secondLegExists: true,
-    liquidityOk: true,
-    depthUsd: 48_000_000,
-    spotBorrowAvailable: undefined,
-    marginAssetRisk: "low"
-  });
-  const trapHedgeability = judgeHedgeability({
-    secondLegExists: false,
-    liquidityOk: true,
-    depthUsd: 32_000_000,
-    spotBorrowAvailable: undefined,
-    marginAssetRisk: "low"
-  });
-
-  return [
-    fromCandidate({
-      candidate: buildDiscoveryCandidate({
-        symbol: "BTC/USDT:USDT",
-        exchange: "binance",
-        rawRate: 0.0014,
-        intervalHours: 8,
-        change24h: 0.18
-      }),
-      hedgeability: trueHedgeability,
-      strategyType: "cross_exchange_perp",
-      reason: "跨交易所存在可对冲腿，流动性满足要求，可作为真机会继续观察。"
-    }),
-    fromCandidate({
-      candidate: buildDiscoveryCandidate({
-        symbol: "ETH/USDT:USDT",
-        exchange: "okx",
-        rawRate: -0.0011,
-        intervalHours: 8,
-        change24h: -0.22
-      }),
-      hedgeability: conditionalHedgeability,
-      strategyType: "cross_exchange_perp",
-      reason: "资金费率极端且存在第二交易所，但借贷可得性暂不可确认，需要保守处理。"
-    }),
-    fromCandidate({
-      candidate: buildDiscoveryCandidate({
-        symbol: "ALT/USDT:USDT",
-        exchange: "gate",
-        rawRate: 0.002,
-        intervalHours: 4,
-        change24h: 0.56
-      }),
-      hedgeability: trapHedgeability,
-      strategyType: "cash_and_carry",
-      reason: "资金费率极端，但缺少可对冲腿，裸吃费率风险很高。"
-    })
-  ].sort((left, right) => Math.abs(right.dailyRate) - Math.abs(left.dailyRate));
-}
-
-function fromCandidate(params: {
-  candidate: DiscoveryCandidate;
-  hedgeability: HedgeabilityVerdict;
-  strategyType: StrategyType;
-  reason: string;
-}): MinedOpportunity {
-  return {
-    symbol: params.candidate.symbol,
-    exchange: params.candidate.exchange,
-    rawRate: params.candidate.rawRate,
-    intervalHours: params.candidate.intervalHours,
-    dailyRate: params.candidate.dailyRate,
-    annualizedRate: params.candidate.annualizedRate,
-    change24h: params.candidate.change24h,
-    intervalShortened: params.candidate.intervalShortened,
-    trendDirection: params.candidate.trendDirection,
-    singleSidedStrength: params.candidate.singleSidedStrength,
-    hedgeability: params.hedgeability,
-    category: toCategory(params.hedgeability),
-    strategyType: params.strategyType,
-    reason: params.reason
-  };
-}
-
-function toCategory(hedgeability: HedgeabilityVerdict): MiningCategory {
-  if (hedgeability.hedgeable === "true") {
-    return "true";
-  }
-
-  if (hedgeability.hedgeable === "conditional") {
-    return "conditional";
-  }
-
-  return "trap";
-}
-
-function buildReason(
-  hedgeability: HedgeabilityVerdict,
-  strategyType: StrategyType
-): string {
-  if (hedgeability.hedgeable === "false") {
-    return hedgeability.reason;
-  }
-
-  if (hedgeability.hedgeable === "conditional") {
-    return strategyType === "cash_and_carry"
-      ? hedgeability.reason + " 当前仅标记为 cash-and-carry 候选，不假设一定可交易。"
+  // A viable hedge can still lose money after the four fills.
+  const needsReview = hedgeability.hedgeable === "conditional" || (pair && pair.netEdge <= 0);
+  const category =
+    hedgeability.hedgeable === "false" ? "trap" : needsReview ? "conditional" : "true";
+  const reason =
+    category === "conditional" && pair && pair.netEdge <= 0
+      ? "单周期费差不足以覆盖开平仓手续费。"
       : hedgeability.reason;
-  }
-
-  return hedgeability.reason;
+  return { ...candidate, pair, hedgeability, category, strategyType, reason };
 }
 
-function countSymbols(fundingRates: FundingRate[]): Map<string, number> {
-  const exchangesBySymbol = new Map<string, Set<ExchangeId>>();
-
-  for (const rate of fundingRates) {
-    const exchanges = exchangesBySymbol.get(rate.symbol) ?? new Set<ExchangeId>();
-    exchanges.add(rate.exchange);
-    exchangesBySymbol.set(rate.symbol, exchanges);
+// A single extreme quote is not a pair. Link only observed counterparties.
+function indexPairs(rates: FundingRate[]) {
+  const best = new Map<string, ArbOpportunity>();
+  for (const pair of buildOpportunities(rates)) {
+    for (const leg of [pair.legA, pair.legB]) {
+      const key = pair.symbol + "@" + leg.exchange;
+      const current = best.get(key);
+      if (!current || pair.netEdge > current.netEdge) best.set(key, pair);
+    }
   }
-
-  return new Map(
-    [...exchangesBySymbol.entries()].map(([symbol, exchanges]) => [
-      symbol,
-      exchanges.size
-    ])
-  );
-}
-
-function applyResultOptions(
-  opportunities: MinedOpportunity[],
-  includeTraps: boolean,
-  limit: number
-): MinedOpportunity[] {
-  const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : DEFAULT_LIMIT;
-
-  return opportunities
-    .filter((opportunity) => includeTraps || opportunity.category !== "trap")
-    .sort((left, right) => Math.abs(right.dailyRate) - Math.abs(left.dailyRate))
-    .slice(0, safeLimit);
+  return best;
 }

@@ -33,7 +33,7 @@ export function MiningCategoryCard({
 
 function categoryLabel(category: MiningCategory): string {
   if (category === "true") {
-    return "true opportunity";
+    return "screened pair";
   }
 
   if (category === "conditional") {

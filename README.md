@@ -1,215 +1,94 @@
 # Funding Arbitrage Console
 
-Funding Arbitrage Console 是一个 AI Agent 驱动的资金费率套利教育与模拟工作台，用于机会发现、风险解释、纸面交易和复盘，不连接真实账户、不真实下单。
+中文 · [English](README.en.md) · [在线演示](https://funding-arbitrage-console.onrender.com) · [机会挖掘截图](docs/console.png) · [MIT](LICENSE)
 
-## 在线 Demo
+**跨交易所永续合约资金费率分析与模拟交易工作台。** 从 Binance、Bybit、OKX 和 Gate 的公开行情出发，比较同一合约的多空组合，估算持有成本，检查两腿强平风险，再用模拟账户核对资金流水。网页中的产品名为 ArbiLearn。
 
-https://funding-arbitrage-console.onrender.com
+适合想研究资金费率或阅读完整 TypeScript 金融应用实现的开发者。无需交易所密钥，程序不会向交易所提交订单。
 
-## 当前功能模块
+## 工作台能做什么
 
-- 机会挖掘：全市场极端资金费率扫描，使用“真机会 / 有条件 / 陷阱”三色分区解释机会质量。
-- 标准教学：在受控币池下展示资金费率套利样板，帮助理解费差、净费差和假机会。
-- 收益计算：计算扣除手续费、滑点、借币成本后的净收益和净年化。
-- 爆仓风险：展示双腿强平价、安全垫和风险等级。
-- 模拟盘：提供虚拟账户、模拟建仓、模拟平仓、资金费结算和 Ledger。
-- Cash-and-Carry：支持现货-永续模拟策略，并把借币利息作为模拟成本。
-- 监控 / 告警：基于模拟持仓生成轻量本地风险提醒。
-- AI 教练：解释机会、识别陷阱、生成模拟计划和复盘总结。
+| 页面 | 解决的问题 | 输出 |
+| --- | --- | --- |
+| 机会挖掘 | 哪些单边报价值得进一步检查？ | 按日费率绝对值筛选，标注第二腿和成交量条件 |
+| 标准教学 | 不同结算周期如何比较？ | 同标的跨所配对、8 小时费差、扣手续费后的排序 |
+| 收益计算 | 持有几轮可以覆盖成本？ | 双腿资金费、四次成交费用、滑点、净收益与回本周期 |
+| 爆仓风险 | 哪条腿距离强平更近？ | 按方向、杠杆和维持保证金率估算强平价与安全距离 |
+| 模拟盘与监控 | 每一笔余额变化来自哪里？ | 仓位、成交、资金费、账本和持仓风险提示 |
+| 学习说明与 AI 教练 | 如何读懂结果？ | 概念说明和四组示例解读，可使用本地规则或外部模型 |
 
-## AI Agent
+## 快速开始
 
-AI 套利教练支持两层能力：
+在仓库根目录使用 Node.js 22 或 24 和 npm。默认配置即可运行，在线演示可能使用其他版本。
 
-- 默认使用 rule-based fallback，不需要任何大模型 key。
-- 配置 `LLM_API_KEY` 后启用大模型 Agent。
-- 当前支持 OpenAI-compatible provider，小米 MiMo 已验证可用。
-- LLM 调用失败或输出不是合法 JSON 时，会自动回退到 rule-based Agent。
-
-环境变量示例：
-
-```bash
-LLM_PROVIDER=mimo
-LLM_BASE_URL=https://api.xiaomimimo.com/v1
-LLM_API_KEY=
-LLM_MODEL=mimo-v2.5-pro
-```
-
-注意：
-
-- 不要提交 `.env`。
-- `LLM_API_KEY` 是大模型服务 key，不是交易所 key。
-- Agent 不下单、不连接真实账户、不提供投资建议。
-
-## 安全边界
-
-- 不接交易所 API Key。
-- 不连接真实账户。
-- 不真实下单。
-- 不调用交易所私有接口。
-- 不提供投资建议。
-- 所有交易都是 paper trading / 模拟。
-- 真实行情仅通过公开接口读取。
-
-## 技术栈
-
-- React + Vite + TypeScript
-- Node + Express + TypeScript
-- CCXT 公开行情
-- `packages/core` 纯计算包
-- Vitest
-- JSON store
-- 小米 MiMo / OpenAI-compatible LLM Provider
-
-## 目录结构
-
-```text
-.
-├─ apps/
-│  ├─ web/       # React dashboard
-│  └─ server/    # Express API, scanner, paper trading, agent
-├─ packages/
-│  └─ core/      # 纯计算函数和单元测试
-├─ package.json
-└─ tsconfig.base.json
-```
-
-## 本地运行
-
-安装依赖：
-
-```bash
-npm install
-```
-
-开发环境：
-
-```bash
+```sh
+npm ci
 npm run dev
 ```
 
-默认地址：
+打开 [工作台](http://localhost:5173) 和 [服务健康检查](http://localhost:3001/api/health)。先看数据来源。`partial` 表示部分行情可用，`mock` 和 `fallback_snapshot` 表示教学数据。离线时标准教学和机会挖掘使用同一组样例，两个页面的筛选条件不同。
 
-- Web: `http://localhost:5173`
-- Server: `http://localhost:3001`
+## 从费差到账本
 
-测试：
+### 一、比较持有成本
 
-```bash
-npm test
+在「收益计算」输入下图的 BTC 样例。每腿名义本金 1,000 USDT。A 腿做空，8 小时费率为 0.14%，B 腿做多，费率为 −0.002%。每笔手续费为 0.06%，滑点为 5 个基点。表单费率使用小数，例如 0.14% 填 `0.0014`。
+
+![收益计算页展示两条腿的输入参数、收益账单和回本周期](docs/calculator.png)
+
+两腿一轮共收 **1.42 USDT**。开仓和平仓各成交两次，共扣 2.40 手续费和 2.00 滑点。若只持有一轮，净收益为 **−2.98 USDT**。假设每轮费率不变且只开平一次，至少需要 4 轮才能覆盖这 4.40 的成本。扫描页的净费差只扣手续费，计算器再计入滑点。
+
+### 二、核对模拟账户
+
+从机会表选择「模拟建仓」，确认两腿后点击「手动结算资金费」，再平掉双腿。下图使用固定样例价和默认参数。手动按钮对两条永续腿都使用 0.01%，由多空方向决定收付，与上面的计算器假设分开。
+
+![模拟账本中的两次开仓、两笔资金费和两次平仓](docs/ledger.png)
+
+两笔资金费分别为 +0.10 和 −0.10，四笔成交各扣 1.10。平仓释放保证金后，初始 10,000 USDT 的可用余额为 **9,995.60 USDT**。持仓期间 `equity` 表示扣除已占用保证金后的可用余额。
+
+## 技术架构
+
+三个 npm 工作区共享 TypeScript 计算包。浏览器可以直接计算假设场景，服务端负责对外请求、定时任务和模拟账户写入。
+
+```mermaid
+flowchart LR
+  Web["React 工作台"] -->|HTTP| API["Express API"]
+  Web --> Core["共享计算包"]
+  API --> Core
+  API --> Market["行情快照与 CCXT"]
+  Market --> Public["四家交易所公开接口"]
+  Jobs["定时任务"] --> Paper["模拟交易与结算"]
+  API --> Paper
+  Paper --> Core
+  Paper --> Store["JSON 账本"]
 ```
 
-构建：
+| 代码入口 | 技术栈与职责 |
+| --- | --- |
+| [网页](apps/web/src/main.tsx) · [API 客户端](apps/web/src/api/client.ts) | React 19、Vite 6。机会表把所选组合带入计算、风险或建仓页面 |
+| [行情快照](apps/server/src/services/marketSnapshot.ts) · [配对](apps/server/src/services/scanner.ts) | Node.js、Express 5、CCXT。合并并发请求，缓存快照，按 `原始费率 × 8 / 周期小时数` 统一比较，高费率做空、低费率做多 |
+| [收益](packages/core/src/funding.ts) · [风险](packages/core/src/liquidation.ts) · [模拟交易](packages/core/src/paper.ts) | 纯 TypeScript 函数，分别计算资金费、强平距离和交易损益 |
+| [结算](apps/server/src/services/settlement.ts) · [存储](apps/server/src/data/store.ts) | 按持仓和结算时点去重，进程内串行写入并原子替换文件 |
+| [教练](apps/server/src/services/coachAgent.ts) | OpenAI SDK，可配置 MiMo 或兼容服务。未配置密钥或模型请求失败时使用本地规则 |
 
-```bash
-npm run build
-```
+## 运行和维护
 
-生产模式：
+| 命令 | 用途 |
+| --- | --- |
+| `npm test` | 编译计算包，运行 [Vitest 计算测试](packages/core/test) 和 [Node.js 服务测试](apps/server/test/console.test.ts)。服务测试使用临时账本 |
+| `npm run check` | 运行测试并构建三个工作区 |
+| `npm run build && npm start` | 由 Express 同时提供网页和 API，默认端口 3001 |
 
-```bash
-npm start
-```
+可选配置见 [.env.example](.env.example)。复制到根目录的 `.env`，修改后重启。
 
-生产模式下 Express 同时提供 `/api/*` 接口和 `apps/web/dist` 前端静态文件。
+- `PORT`、`PAPER_DATA_DIR` 控制端口和账本目录。默认文件为 `apps/server/data/store.json`。
+- `MARKET_CACHE_MS`、`EXCHANGE_TIMEOUT_MS`、`EXCHANGE_PROXY` 控制缓存、请求超时和代理。
+- `LLM_PROVIDER`、`LLM_BASE_URL`、`LLM_MODEL`、`LLM_API_KEY` 只用于服务端教练。启用前核对服务地址及发送内容。
 
-## 环境变量
+可从 [API 路由](apps/server/src/routes) 追踪结果。`GET /api/funding-rates` 保留原始周期，`GET /api/opportunities` 返回配对，`GET /api/mining/opportunities` 返回初筛结果，`GET /api/paper/ledger` 返回模拟流水。
 
-复制示例文件：
+## 模拟边界
 
-```bash
-cp .env.example .env
-```
-
-可选变量：
-
-- `EXCHANGE_PROXY`：用于公开行情访问的代理，例如 `http://127.0.0.1:7890`。
-- `LLM_PROVIDER`：大模型 provider，例如 `mimo` 或 `openai`。
-- `LLM_BASE_URL`：OpenAI-compatible API base URL。
-- `LLM_API_KEY`：大模型服务 key。
-- `LLM_MODEL`：模型名，例如 `mimo-v2.5-pro`。
-
-`.env` 不进 git；`.env.example` 只保留示例变量和占位，不包含真实 key。
-
-## API 列表
-
-- `GET /api/health`
-- `GET /api/funding-rates?includeLowLiquidity=true|false`
-- `GET /api/opportunities?sort=spread|netEdge&threshold=number&includeLowLiquidity=true|false`
-- `GET /api/mining/opportunities?threshold=number&limit=number&includeTraps=true|false`
-- `GET /api/paper/account`
-- `POST /api/paper/reset`
-- `GET /api/paper/positions`
-- `GET /api/paper/positions/open`
-- `GET /api/paper/trades`
-- `GET /api/paper/funding-settlements`
-- `GET /api/paper/ledger`
-- `POST /api/paper/open`
-- `POST /api/paper/close`
-- `POST /api/paper/settle`
-- `POST /api/paper/refresh-prices`
-- `POST /api/paper/check-liquidations`
-- `POST /api/agent/explain`
-
-## 5 分钟演示路径
-
-1. 打开在线 Demo 或本地首页。
-2. 进入“机会挖掘”，展示全市场极端资金费率候选。
-3. 解释“真机会 / 有条件 / 陷阱”三色分区：费率极端不等于能套利。
-4. 点击 AI 教练，让 Agent 解释一个机会或陷阱。
-5. 点击“去计算”，查看手续费、滑点、借币成本后的净收益。
-6. 点击“看爆仓”，查看双腿强平价和安全垫。
-7. 点击“模拟建仓”，进入 Paper Trading 建立纸面仓位。
-8. 手动结算资金费，观察账户权益和 Ledger 变化。
-9. 平掉当前双腿，在 Ledger 中查看 realizedPnl、totalFees、borrowCost 等记录。
-10. 进入“监控 / 告警”，查看基于模拟持仓生成的风险提醒。
-11. 回到 AI 教练，生成模拟计划或复盘总结。
-
-## 当前未实现
-
-- 真实账户接入。
-- 真实下单。
-- 交易所私有接口。
-- 外部通知。
-- WebSocket 实时推送。
-- 多账户。
-- 历史回测。
-
-## Render 部署
-
-Render Web Service 参数：
-
-- Runtime: Node
-- Build Command: `npm install && npm run build`
-- Start Command: `npm start`
-
-Environment Variables：
-
-- `LLM_PROVIDER`
-- `LLM_BASE_URL`
-- `LLM_API_KEY`
-- `LLM_MODEL`
-
-`PORT` 由 Render 自动注入，应用会读取 `process.env.PORT`。
-
-## 最终验收命令
-
-```bash
-npm test
-npm run build
-```
-
-curl 验收：
-
-```bash
-curl http://localhost:3001/api/health
-curl 'http://localhost:3001/api/mining/opportunities?limit=10&includeTraps=true'
-curl http://localhost:3001/api/paper/account
-curl -X POST http://localhost:3001/api/agent/explain \
-  -H 'Content-Type: application/json' \
-  -d '{"mode":"opportunity","payload":{"symbol":"BTC/USDT:USDT","netEdge":0.0002,"strategyType":"cross_exchange_perp"}}'
-```
-
-## 风险声明
-
-本工具仅用于学习和模拟，不构成投资建议。资金费率套利并非稳赚，可能受到手续费、滑点、费率反转、爆仓、借币成本、流动性和交易所风险影响。
+- 后台每 15 秒尝试刷新标记价并检查强平，每 30 秒检查最近结束的资金费周期。使用当前报价估算，跳过无有效时间的报价、样例仓位与现货腿，不补历史周期。
+- 现货与永续组合使用合约价近似现货价。借币、基差、手续费和滑点是模拟参数。强平模型简化了保证金规则，年化值按固定费率外推。
+- 服务只有一个共享账户，重置会清空所有访问者的记录。请在可信环境单实例运行，限制写接口访问。

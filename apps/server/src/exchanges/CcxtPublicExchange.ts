@@ -1,18 +1,10 @@
+import { config } from "../config.js";
 import ccxt from "ccxt";
-import type {
-  Exchange,
-  ExchangeId,
-  FundingRate,
-  MarketMeta,
-  Ticker
-} from "./types.js";
+import type { Exchange, ExchangeId, FundingRate, MarketMeta, Ticker } from "./types.js";
 
 const DEFAULT_MAKER_FEE = 0.0002;
 const DEFAULT_TAKER_FEE = 0.0006;
 const DEFAULT_INTERVAL_HOURS = 8;
-const PRIVATE_OPERATION_ERROR =
-  "Private account operations are not implemented in Phase 1.";
-
 type CcxtExchange = InstanceType<typeof ccxt.Exchange>;
 type CcxtMarket = {
   symbol?: string;
@@ -47,13 +39,6 @@ type CcxtTicker = {
   info?: Record<string, unknown>;
 };
 
-export class NotImplementedError extends Error {
-  constructor() {
-    super(PRIVATE_OPERATION_ERROR);
-    this.name = "NotImplementedError";
-  }
-}
-
 export class CcxtPublicExchange implements Exchange {
   private readonly client: CcxtExchange;
   private readonly makerFee = DEFAULT_MAKER_FEE;
@@ -64,6 +49,8 @@ export class CcxtPublicExchange implements Exchange {
     const ExchangeClass = this.getExchangeClass(id);
     this.client = new ExchangeClass({
       enableRateLimit: true,
+      timeout: config.exchangeTimeoutMs,
+      ...(config.proxy ? { httpsProxy: config.proxy } : {}),
       options: {
         defaultType: "swap",
         defaultSubType: "linear"
@@ -89,13 +76,15 @@ export class CcxtPublicExchange implements Exchange {
     const fundingRates = await this.fetchFundingRatesWithFallback(unifiedSymbols);
     const tickerBySymbol = await this.fetchTickersWithFallback(unifiedSymbols);
 
+    const allowed = new Set(unifiedSymbols);
     return fundingRates
+      .filter((row) => this.toNumber(row.fundingRate) !== undefined)
       .map((fundingRate) => {
         const symbol = fundingRate.symbol ?? "";
         const ticker = tickerBySymbol.get(symbol);
         return this.toFundingRate(fundingRate, ticker, symbol);
       })
-      .filter((rate) => unifiedSymbols.includes(rate.symbol));
+      .filter((rate) => allowed.has(rate.symbol));
   }
 
   async getTicker(symbol: string): Promise<Ticker> {
@@ -124,22 +113,6 @@ export class CcxtPublicExchange implements Exchange {
       makerFee: this.makerFee,
       takerFee: this.takerFee
     };
-  }
-
-  async getBalance(): Promise<never> {
-    throw new NotImplementedError();
-  }
-
-  async getPositions(): Promise<never> {
-    throw new NotImplementedError();
-  }
-
-  async createOrder(): Promise<never> {
-    throw new NotImplementedError();
-  }
-
-  async cancelOrder(): Promise<never> {
-    throw new NotImplementedError();
   }
 
   private getExchangeClass(id: ExchangeId) {
@@ -191,16 +164,16 @@ export class CcxtPublicExchange implements Exchange {
     }
   }
 
-  private async fetchFundingRatesWithFallback(
-    symbols: string[]
-  ): Promise<CcxtFundingRate[]> {
+  private async fetchFundingRatesWithFallback(symbols: string[]): Promise<CcxtFundingRate[]> {
     try {
       const response = (await this.client.fetchFundingRates(symbols)) as Record<
         string,
         CcxtFundingRate
       >;
       return Object.values(response);
-    } catch {
+    } catch (error) {
+      // Never fan a failed market-wide request out into thousands of calls.
+      if (symbols.length > 10) throw error;
       const settled = await Promise.allSettled(
         symbols.map(
           async (symbol): Promise<CcxtFundingRate> =>
@@ -217,36 +190,26 @@ export class CcxtPublicExchange implements Exchange {
     }
   }
 
-  private async fetchTickersWithFallback(
-    symbols: string[]
-  ): Promise<Map<string, CcxtTicker>> {
+  private async fetchTickersWithFallback(symbols: string[]): Promise<Map<string, CcxtTicker>> {
     try {
-      const response = (await this.client.fetchTickers(symbols)) as Record<
-        string,
-        CcxtTicker
-      >;
+      const response = (await this.client.fetchTickers(symbols)) as Record<string, CcxtTicker>;
       return new Map<string, CcxtTicker>(
-        Object.entries(response).map(([symbol, ticker]) => [
-          ticker.symbol ?? symbol,
-          ticker
-        ] as [string, CcxtTicker])
+        Object.entries(response).map(
+          ([symbol, ticker]) => [ticker.symbol ?? symbol, ticker] as [string, CcxtTicker]
+        )
       );
-    } catch {
+    } catch (error) {
+      // Never fan a failed market-wide request out into thousands of calls.
+      if (symbols.length > 10) throw error;
       const settled = await Promise.allSettled(
         symbols.map((symbol) => this.fetchTickerSafe(symbol))
       );
       return new Map<string, CcxtTicker>(
         settled
           .filter(
-            (result): result is PromiseFulfilledResult<CcxtTicker> =>
-              result.status === "fulfilled"
+            (result): result is PromiseFulfilledResult<CcxtTicker> => result.status === "fulfilled"
           )
-          .map(
-            (result): [string, CcxtTicker] => [
-              result.value.symbol ?? "",
-              result.value
-            ]
-          )
+          .map((result): [string, CcxtTicker] => [result.value.symbol ?? "", result.value])
           .filter(([symbol]) => symbol.length > 0)
       );
     }
@@ -270,20 +233,19 @@ export class CcxtPublicExchange implements Exchange {
     fallbackSymbol: string
   ): FundingRate {
     const symbol = fundingRate.symbol ?? ticker?.symbol ?? fallbackSymbol;
-    const rate = this.toNumber(fundingRate.fundingRate) ?? 0;
+    const rate = this.toNumber(fundingRate.fundingRate);
+    if (rate === undefined) throw new Error("Missing funding rate");
 
     return {
       exchange: this.id,
       symbol,
       rate,
       predictedNextRate: this.toNumber(fundingRate.nextFundingRate),
-      intervalHours:
-        this.parseIntervalHours(fundingRate.interval) ?? this.intervalHours,
+      intervalHours: this.parseIntervalHours(fundingRate.interval) ?? this.intervalHours,
       nextFundingTime:
         this.toNumber(fundingRate.nextFundingTimestamp) ??
         this.toNumber(fundingRate.fundingTimestamp),
-      markPrice:
-        this.toNumber(fundingRate.markPrice) ?? this.extractMarkPrice(ticker),
+      markPrice: this.toNumber(fundingRate.markPrice) ?? this.extractMarkPrice(ticker),
       quoteVolume24h: this.extractQuoteVolume(ticker),
       makerFee: this.makerFee,
       takerFee: this.takerFee
@@ -292,9 +254,7 @@ export class CcxtPublicExchange implements Exchange {
 
   private extractMarkPrice(ticker?: CcxtTicker): number | undefined {
     return (
-      this.toNumber(ticker?.markPrice) ??
-      this.toNumber(ticker?.mark) ??
-      this.toNumber(ticker?.last)
+      this.toNumber(ticker?.markPrice) ?? this.toNumber(ticker?.mark) ?? this.toNumber(ticker?.last)
     );
   }
 
@@ -317,7 +277,8 @@ export class CcxtPublicExchange implements Exchange {
       return undefined;
     }
 
-    return Number(match[1]);
+    const hours = Number(match[1]);
+    return hours > 0 && Number.isFinite(hours) ? hours : undefined;
   }
 
   private toNumber(value: unknown): number | undefined {
@@ -325,7 +286,7 @@ export class CcxtPublicExchange implements Exchange {
       return value;
     }
 
-    if (typeof value === "string") {
+    if (typeof value === "string" && value.trim()) {
       const parsed = Number(value);
       return Number.isFinite(parsed) ? parsed : undefined;
     }

@@ -18,30 +18,30 @@ type NavGroup = {
 
 const navGroups: NavGroup[] = [
   {
-    title: "入口层",
+    title: "市场观察",
     items: [
       { label: "机会挖掘", tab: "opportunityMining", hint: "挖掘" },
       { label: "标准教学", tab: "scanner", hint: "教学" }
     ]
   },
   {
-    title: "分析工具层",
+    title: "分析工具",
     items: [
       { label: "收益计算", tab: "calculator", hint: "计算" },
       { label: "爆仓风险", tab: "liquidation", hint: "强平" }
     ]
   },
   {
-    title: "账本层",
+    title: "模拟账户",
     items: [
       { label: "模拟盘", tab: "paper", hint: "模拟" },
-      { label: "监控 / 告警", tab: "monitor", hint: "提醒" },
-      { label: "真实账户", tab: "liveAccount", hint: "即将开放" }
+      { label: "监控 / 告警", tab: "monitor", hint: "提醒" }
     ]
   },
   {
-    title: "Agent 层",
+    title: "辅助学习",
     items: [
+      { label: "学习说明", tab: "education" },
       { label: "AI 教练", tab: "aiCoach", hint: "Agent" }
     ]
   }
@@ -61,6 +61,7 @@ export function Sidebar({ activeTab, onNavigate }: SidebarProps) {
             {group.items.map((item) => (
               <button
                 className={activeTab === item.tab ? "active" : ""}
+                aria-current={activeTab === item.tab ? "page" : undefined}
                 key={item.label}
                 onClick={() => onNavigate(item.tab)}
                 type="button"
@@ -72,12 +73,6 @@ export function Sidebar({ activeTab, onNavigate }: SidebarProps) {
           </section>
         ))}
       </nav>
-      <div className="sidebar-upgrade-card">
-        <span>高级能力预留</span>
-        <p>情景推演和更深度分析会在后续阶段开放。</p>
-        <button type="button">了解路线</button>
-        <small>同步状态：正常</small>
-      </div>
     </aside>
   );
 }

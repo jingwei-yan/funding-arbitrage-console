@@ -11,7 +11,9 @@
     "dev": "concurrently \"npm run dev -w @funding-arbitrage-console/web\" \"npm run dev -w @funding-arbitrage-console/server\"",
     "build": "npm run build -w @funding-arbitrage-console/core && npm run build -w @funding-arbitrage-console/server && npm run build -w @funding-arbitrage-console/web",
     "start": "npm start -w @funding-arbitrage-console/server",
-    "test": "npm test -w @funding-arbitrage-console/core"
+    "test": "npm run build -w @funding-arbitrage-console/core && npm test -w @funding-arbitrage-console/core && node --import tsx --test apps/server/test/*.test.ts",
+    "predev": "npm run build -w @funding-arbitrage-console/core",
+    "check": "npm test && npm run build"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

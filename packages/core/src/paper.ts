@@ -64,13 +64,13 @@ export function roundMoney(value: number): number {
 }
 
 function assertNonNegative(name: string, value: number): void {
-  if (value < 0) {
+  if (!Number.isFinite(value) || value < 0) {
     throw new Error(name + " must be greater than or equal to 0.");
   }
 }
 
 function assertPositive(name: string, value: number): void {
-  if (value <= 0) {
+  if (!Number.isFinite(value) || value <= 0) {
     throw new Error(name + " must be greater than 0.");
   }
 }
@@ -92,26 +92,9 @@ export function calculateOpenCost(params: OpenCostParams): OpenCostResult {
 export function calculateCloseResult(params: CloseResultParams): CloseResult {
   const { side, entryPrice, exitPrice, notional, feeRate, slippageBps } = params;
 
-  assertPositive("entryPrice", entryPrice);
-  assertPositive("exitPrice", exitPrice);
-  assertNonNegative("notional", notional);
-  assertNonNegative("feeRate", feeRate);
-  assertNonNegative("slippageBps", slippageBps);
-
-  const pricePnl =
-    side === "long"
-      ? (notional * (exitPrice - entryPrice)) / entryPrice
-      : (notional * (entryPrice - exitPrice)) / entryPrice;
-  const fee = notional * feeRate;
-  const slippageCost = (notional * slippageBps) / 10000;
-  const realizedPnl = pricePnl - fee - slippageCost;
-
-  return {
-    pricePnl: roundMoney(pricePnl),
-    fee: roundMoney(fee),
-    slippageCost: roundMoney(slippageCost),
-    realizedPnl: roundMoney(realizedPnl)
-  };
+  const pricePnl = calculateUnrealizedPnl({ side, entryPrice, markPrice: exitPrice, notional });
+  const { fee, slippageCost, totalCost } = calculateOpenCost({ notional, feeRate, slippageBps });
+  return { pricePnl, fee, slippageCost, realizedPnl: roundMoney(pricePnl - totalCost) };
 }
 
 export function calculateUnrealizedPnl(params: UnrealizedPnlParams): number {
@@ -129,9 +112,7 @@ export function calculateUnrealizedPnl(params: UnrealizedPnlParams): number {
   return roundMoney(pnl);
 }
 
-export function calculateFundingSettlementAmount(
-  params: FundingSettlementAmountParams
-): number {
+export function calculateFundingSettlementAmount(params: FundingSettlementAmountParams): number {
   const { side, rate, notional } = params;
 
   assertNonNegative("notional", notional);
@@ -148,23 +129,17 @@ export function shouldLiquidate(params: LiquidationCheckParams): boolean {
   return side === "long" ? markPrice <= liqPrice : markPrice >= liqPrice;
 }
 
-export function applyFundingToAccount(
-  params: ApplyFundingToAccountParams
-): PaperAccount {
+export function applyFundingToAccount(params: ApplyFundingToAccountParams): PaperAccount {
   const { account, settlementAmount } = params;
 
   return {
     ...account,
     equity: roundMoney(account.equity + settlementAmount),
-    totalFundingReceived: roundMoney(
-      account.totalFundingReceived + settlementAmount
-    )
+    totalFundingReceived: roundMoney(account.totalFundingReceived + settlementAmount)
   };
 }
 
-export function applyTradeToAccount(
-  params: ApplyTradeToAccountParams
-): PaperAccount {
+export function applyTradeToAccount(params: ApplyTradeToAccountParams): PaperAccount {
   const { account, realizedPnl, fee } = params;
 
   assertNonNegative("fee", fee);

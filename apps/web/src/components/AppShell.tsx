@@ -16,7 +16,6 @@ const titleByTab: Record<ActiveTab, string> = {
   liquidation: "爆仓风险 · Liquidation",
   paper: "模拟盘 · Paper Trading",
   monitor: "监控 / 告警 · Monitor",
-  liveAccount: "真实账户 · Coming Soon",
   education: "学习说明 · Education",
   aiCoach: "AI 教练 · AI Coach"
 };
