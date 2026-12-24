@@ -11,6 +11,8 @@ export type StrategyType = "cross_exchange_perp" | "cash_and_carry";
 export type PaperLegType = "spot" | "perp";
 
 export type ArbOpportunity = {
+  markPrice?: number;
+  samplePrice?: boolean;
   symbol: string;
   legA: {
     exchange: ExchangeId;
@@ -99,7 +101,6 @@ export type LiquidationSeed = {
   maintMarginRate: number;
 };
 
-
 export type PaperAccount = {
   id: string;
   equity: number;
@@ -124,6 +125,8 @@ export type PaperPosition = {
   liqPrice: number;
   status: "open" | "closed" | "liquidated";
   openedAt: number;
+  pairId?: string;
+  samplePrice?: boolean;
   closedAt?: number;
   unrealizedPnl?: number;
   strategyType?: StrategyType;
@@ -174,12 +177,12 @@ export type LedgerEvent = {
 
 export type PaperSeed = ArbOpportunity;
 
-
 export type MiningCategory = "true" | "conditional" | "trap";
 
 export type MiningSource = "live" | "partial" | "fallback_snapshot";
 
 export type MinedOpportunity = {
+  pair?: ArbOpportunity;
   symbol: string;
   exchange: ExchangeId;
   rawRate: number;

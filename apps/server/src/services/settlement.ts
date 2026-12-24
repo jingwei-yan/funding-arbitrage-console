@@ -1,12 +1,12 @@
 import {
   applyFundingToAccount,
-  calculateFundingSettlementAmount,
-  roundMoney
+  calculateFundingSettlementAmount
 } from "@funding-arbitrage-console/core";
 import type { FundingSettlement, PaperAccount } from "@funding-arbitrage-console/core";
-import { getStore, saveStore, type ServerPaperPosition } from "../data/store.js";
+import { getStore, saveStore, writePaper, type ServerPaperPosition } from "../data/store.js";
 import { CcxtPublicExchange } from "../exchanges/CcxtPublicExchange.js";
-import type { ExchangeId } from "../exchanges/types.js";
+import { normalizeExchangeId } from "./paperMarket.js";
+import { InputError } from "../errors.js";
 
 export type SettlePositionFundingParams = {
   positionId: string;
@@ -22,7 +22,13 @@ export type FundingSettlementResult =
   | {
       skipped: true;
       positionId: string;
-      reason: "position_not_found" | "position_not_open" | "already_settled" | "funding_rate_unavailable";
+      reason:
+        | "position_not_found"
+        | "position_not_open"
+        | "already_settled"
+        | "funding_rate_unavailable"
+        | "not_perpetual"
+        | "not_due";
     }
   | {
       skipped: false;
@@ -30,32 +36,71 @@ export type FundingSettlementResult =
       account: PaperAccount;
     };
 
-const SUPPORTED_EXCHANGES: ExchangeId[] = ["binance", "bybit", "okx", "gate"];
+// Use the last completed exchange window, never the poll timestamp.
+// Without a usable schedule do not invent a settlement.
+export function completedWindow(next: number | undefined, hours: number, now: number) {
+  const period = hours * 3_600_000;
+  if (
+    !next ||
+    !Number.isSafeInteger(next) ||
+    !Number.isSafeInteger(period) ||
+    period <= 0 ||
+    next <= now ||
+    next - now > period
+  )
+    return undefined;
+  return next - period;
+}
 
 export async function settlePositionFunding(
   params: SettlePositionFundingParams
 ): Promise<FundingSettlementResult> {
-  const fundingTime = params.fundingTime ?? Date.now();
-  const store = await getStore();
-  const position = store.positions.find((item) => item.id === params.positionId);
-
-  if (!position) {
-    return { skipped: true, positionId: params.positionId, reason: "position_not_found" };
+  const { positionId } = params;
+  let { fundingTime, rate } = params;
+  if (rate !== undefined && !Number.isFinite(rate)) throw new InputError("Invalid funding rate");
+  if (
+    fundingTime !== undefined &&
+    (!Number.isSafeInteger(fundingTime) || fundingTime <= 0 || fundingTime > Date.now())
+  ) {
+    throw new InputError("Invalid settlement time");
   }
-
-  if (position.status !== "open") {
-    return { skipped: true, positionId: position.id, reason: "position_not_open" };
-  }
-
-  if (hasCursor(store, position.id, fundingTime)) {
-    return { skipped: true, positionId: position.id, reason: "already_settled" };
-  }
-
-  const rate =
-    params.rate ?? (await resolveFundingRate(position).catch(() => undefined));
+  const initial = (await getStore()).positions.find((p) => p.id === positionId);
+  if (!initial) return { skipped: true, positionId, reason: "position_not_found" };
+  if (initial.status !== "open") return { skipped: true, positionId, reason: "position_not_open" };
+  if (initial.legType === "spot") return { skipped: true, positionId, reason: "not_perpetual" };
 
   if (rate === undefined) {
-    return { skipped: true, positionId: position.id, reason: "funding_rate_unavailable" };
+    if (initial.samplePrice)
+      return { skipped: true, positionId, reason: "funding_rate_unavailable" };
+    const exchange = new CcxtPublicExchange(normalizeExchangeId(initial.exchange));
+    const quote = await exchange.getFundingRate(initial.symbol).catch(() => undefined);
+    if (!quote || !Number.isFinite(quote.rate)) {
+      return { skipped: true, positionId, reason: "funding_rate_unavailable" };
+    }
+    rate = quote.rate;
+    fundingTime ??= completedWindow(quote.nextFundingTime, quote.intervalHours, Date.now());
+  } else if (fundingTime === undefined) {
+    throw new InputError("A manual rate requires a settlement time");
+  }
+  if (fundingTime === undefined || fundingTime < initial.openedAt) {
+    return { skipped: true, positionId, reason: "not_due" };
+  }
+  const eventTime = fundingTime;
+  const eventRate = rate;
+  return writePaper(() => postSettlement(positionId, eventTime, eventRate));
+}
+
+async function postSettlement(
+  positionId: string,
+  fundingTime: number,
+  rate: number
+): Promise<FundingSettlementResult> {
+  const store = await getStore();
+  const position = store.positions.find((p) => p.id === positionId);
+  if (!position) return { skipped: true, positionId, reason: "position_not_found" };
+  if (position.status !== "open") return { skipped: true, positionId, reason: "position_not_open" };
+  if (hasCursor(store, positionId, fundingTime)) {
+    return { skipped: true, positionId, reason: "already_settled" };
   }
 
   const now = Date.now();
@@ -100,9 +145,7 @@ export async function settleAllOpenPositions(
   params: SettleAllOpenPositionsParams = {}
 ): Promise<FundingSettlementResult[]> {
   const store = await getStore();
-  const openPositions = store.positions.filter(
-    (position) => position.status === "open"
-  );
+  const openPositions = store.positions.filter((position) => position.status === "open");
   const results: FundingSettlementResult[] = [];
 
   for (const position of openPositions) {
@@ -117,29 +160,14 @@ export async function settleAllOpenPositions(
   return results;
 }
 
-async function resolveFundingRate(position: ServerPaperPosition): Promise<number> {
-  const exchange = new CcxtPublicExchange(normalizeExchangeId(position.exchange));
-  const fundingRate = await exchange.getFundingRate(position.symbol);
-  return roundMoney(fundingRate.rate);
-}
-
 function hasCursor(
   store: { settlementCursors: Array<{ positionId: string; fundingTime?: number }> },
   positionId: string,
   fundingTime: number
 ): boolean {
   return store.settlementCursors.some(
-    (cursor) =>
-      cursor.positionId === positionId && cursor.fundingTime === fundingTime
+    (cursor) => cursor.positionId === positionId && cursor.fundingTime === fundingTime
   );
-}
-
-function normalizeExchangeId(exchange: string): ExchangeId {
-  if (SUPPORTED_EXCHANGES.includes(exchange as ExchangeId)) {
-    return exchange as ExchangeId;
-  }
-
-  throw new Error("Unsupported paper exchange: " + exchange);
 }
 
 function createId(prefix: string, time: number): string {

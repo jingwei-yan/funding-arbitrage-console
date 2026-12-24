@@ -46,7 +46,7 @@ function App() {
   function handleLiquidation(opportunity: ArbOpportunity) {
     setLiquidationSeed({
       symbol: opportunity.symbol,
-      markPrice: 50000,
+      markPrice: opportunity.markPrice ?? 0,
       legA: {
         side: opportunity.legA.side
       },

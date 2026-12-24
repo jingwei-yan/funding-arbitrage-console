@@ -52,9 +52,7 @@ type CalculatorScreenProps = {
 };
 
 export function CalculatorScreen({ seed }: CalculatorScreenProps) {
-  const [form, setForm] = useState<CalculatorForm>(() =>
-    seed ? formFromSeed(seed) : defaultForm
-  );
+  const [form, setForm] = useState<CalculatorForm>(() => (seed ? formFromSeed(seed) : defaultForm));
 
   const validationError = validateForm(form);
   const result = useMemo(() => {
@@ -89,10 +87,7 @@ export function CalculatorScreen({ seed }: CalculatorScreenProps) {
     }
   }, [form, validationError]);
 
-  function update<K extends keyof CalculatorForm>(
-    key: K,
-    value: CalculatorForm[K]
-  ) {
+  function update<K extends keyof CalculatorForm>(key: K, value: CalculatorForm[K]) {
     setForm((current) => ({ ...current, [key]: value }));
   }
 
@@ -114,10 +109,7 @@ export function CalculatorScreen({ seed }: CalculatorScreenProps) {
           <h2>收益计算 · Calculator</h2>
           <p className="section-copy">
             使用 core 计算层估算跨所资金费收入、开平仓手续费、
-            <Tooltip
-              label="滑点"
-              text="实际成交价格和预期价格之间的偏差，会直接降低净收益。"
-            />
+            <Tooltip label="滑点" text="实际成交价格和预期价格之间的偏差，会直接降低净收益。" />
             成本和净年化。
           </p>
         </div>
@@ -204,9 +196,7 @@ export function CalculatorScreen({ seed }: CalculatorScreenProps) {
             <label className="form-field">
               <span>手续费模式</span>
               <select
-                onChange={(event) =>
-                  updateFeeMode(event.currentTarget.value as FeeMode)
-                }
+                onChange={(event) => updateFeeMode(event.currentTarget.value as FeeMode)}
                 value={form.feeMode}
               >
                 <option value="maker">maker</option>
@@ -247,10 +237,7 @@ function SideSelect({
   return (
     <label className="form-field">
       <span>{label}</span>
-      <select
-        onChange={(event) => onChange(event.currentTarget.value as Side)}
-        value={value}
-      >
+      <select onChange={(event) => onChange(event.currentTarget.value as Side)} value={value}>
         <option value="long">多头 long</option>
         <option value="short">空头 short</option>
       </select>
@@ -285,12 +272,12 @@ function validateForm(form: CalculatorForm): string | null {
     return "币种不能为空。";
   }
 
-  if (form.notional < 0) {
-    return "名义本金不能为负数。";
+  if (form.notional <= 0) {
+    return "名义本金必须大于 0。";
   }
 
-  if (form.cycles <= 0) {
-    return "结算轮数必须大于 0。";
+  if (!Number.isSafeInteger(form.cycles) || form.cycles <= 0) {
+    return "结算轮数必须是正整数。";
   }
 
   if (form.intervalHours <= 0) {

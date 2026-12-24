@@ -128,7 +128,7 @@ export function LiquidationScreen({ seed }: LiquidationScreenProps) {
               value={form.symbol}
             />
             <FormField
-              label="标记价格"
+              label="参考标记价（缺失时请填写）"
               onChange={(value) => update("markPrice", toNumber(value))}
               type="number"
               value={form.markPrice}

@@ -154,6 +154,7 @@ function buildAlerts(positions: PaperPosition[], time: number): MonitorAlert[] {
       });
     }
 
+    if (position.status !== "open") return alerts;
     const unrealizedPnl = position.unrealizedPnl ?? 0;
     if (unrealizedPnl < 0 && Math.abs(unrealizedPnl) > position.notional * 0.05) {
       alerts.push({

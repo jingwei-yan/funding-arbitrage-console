@@ -1,3 +1,4 @@
+import { config } from "../config.js";
 import OpenAI from "openai";
 
 type AgentMode = "opportunity" | "trap" | "simulation_plan" | "paper_summary";
@@ -42,18 +43,18 @@ let cachedBaseURL = "";
 let cachedApiKey = "";
 
 export function hasLlmConfig(): boolean {
-  return Boolean(process.env.LLM_API_KEY?.trim());
+  return Boolean(config.coach.apiKey);
 }
 
 export function getLlmClient(): OpenAI {
-  const apiKey = process.env.LLM_API_KEY?.trim();
+  const apiKey = config.coach.apiKey;
   if (!apiKey) {
     throw new Error("LLM_API_KEY is not configured");
   }
 
   const baseURL = getLlmBaseUrl();
   if (!cachedClient || cachedBaseURL !== baseURL || cachedApiKey !== apiKey) {
-    cachedClient = new OpenAI({ apiKey, baseURL });
+    cachedClient = new OpenAI({ apiKey, baseURL, timeout: 15_000, maxRetries: 0 });
     cachedBaseURL = baseURL;
     cachedApiKey = apiKey;
   }
@@ -68,7 +69,10 @@ export function explainWithRuleBased(mode: AgentMode, payload: CoachPayload): Co
   };
 }
 
-export async function explainWithLlm(mode: AgentMode, payload: CoachPayload): Promise<CoachAgentResponse> {
+export async function explainWithLlm(
+  mode: AgentMode,
+  payload: CoachPayload
+): Promise<CoachAgentResponse> {
   const client = getLlmClient();
   const provider = getLlmProvider();
   const model = getLlmModel();
@@ -108,7 +112,10 @@ export async function explainWithLlm(mode: AgentMode, payload: CoachPayload): Pr
   };
 }
 
-export async function explainWithAgent(mode: AgentMode, payload: CoachPayload): Promise<CoachAgentResponse> {
+export async function explainWithAgent(
+  mode: AgentMode,
+  payload: CoachPayload
+): Promise<CoachAgentResponse> {
   if (!hasLlmConfig()) {
     return explainWithRuleBased(mode, payload);
   }
@@ -150,7 +157,8 @@ export function explainTrap(payload: CoachPayload): CoachResult {
 
   return {
     title: "陷阱解释",
-    summary: "这类机会看起来费率很高，但风险来源可能不在费率本身，而在无法安全对冲、扣费后为负或单边行情过强。",
+    summary:
+      "这类机会看起来费率很高，但风险来源可能不在费率本身，而在无法安全对冲、扣费后为负或单边行情过强。",
     bullets,
     riskLevel: "high",
     nextActions: [
@@ -165,17 +173,18 @@ export function explainTrap(payload: CoachPayload): CoachResult {
 export function suggestSimulationPlan(payload: CoachPayload): CoachResult {
   const riskLevel = assessRisk(payload);
   const strategyType = getString(payload.strategyType, "cross_exchange_perp");
-  const nextActions = strategyType === "cash_and_carry"
-    ? [
-        "使用较小 notional 先建一组模拟现货腿 + 永续腿。",
-        "填写 borrowRatePerDay、holdingDays 和 basisPnl，观察借币成本对净收益的侵蚀。",
-        "平仓后检查 Ledger 中是否记录 borrowCost。"
-      ]
-    : [
-        "使用默认 notional = 1000 和 leverage = 3 建立双腿模拟仓。",
-        "手动结算一次资金费，验证账本变化。",
-        "刷新价格并检查强平风险，再平掉当前双腿。"
-      ];
+  const nextActions =
+    strategyType === "cash_and_carry"
+      ? [
+          "使用较小 notional 先建一组模拟现货腿 + 永续腿。",
+          "填写 borrowRatePerDay、holdingDays 和 basisPnl，观察借币成本对净收益的侵蚀。",
+          "平仓后检查 Ledger 中是否记录 borrowCost。"
+        ]
+      : [
+          "使用默认 notional = 1000 和 leverage = 3 建立双腿模拟仓。",
+          "手动结算一次资金费，验证账本变化。",
+          "刷新价格并检查强平风险，再平掉当前双腿。"
+        ];
 
   return {
     title: "模拟计划",
@@ -193,10 +202,18 @@ export function summarizePaperState(payload: CoachPayload): CoachResult {
   const totalFees = getNumber(payload.totalFees);
   const totalFundingReceived = getNumber(payload.totalFundingReceived);
   const bullets = [
-    equity === undefined ? "当前未提供账户权益。" : "当前模拟权益：" + formatMoney(equity) + " USDT。",
-    realizedPnl === undefined ? "当前未提供已实现盈亏。" : "已实现盈亏：" + formatMoney(realizedPnl) + " USDT。",
-    totalFundingReceived === undefined ? "当前未提供累计资金费。" : "累计资金费：" + formatMoney(totalFundingReceived) + " USDT。",
-    totalFees === undefined ? "当前未提供累计手续费。" : "累计手续费：" + formatMoney(totalFees) + " USDT。"
+    equity === undefined
+      ? "当前未提供账户权益。"
+      : "当前模拟权益：" + formatMoney(equity) + " USDT。",
+    realizedPnl === undefined
+      ? "当前未提供已实现盈亏。"
+      : "已实现盈亏：" + formatMoney(realizedPnl) + " USDT。",
+    totalFundingReceived === undefined
+      ? "当前未提供累计资金费。"
+      : "累计资金费：" + formatMoney(totalFundingReceived) + " USDT。",
+    totalFees === undefined
+      ? "当前未提供累计手续费。"
+      : "累计手续费：" + formatMoney(totalFees) + " USDT。"
   ];
 
   return {
@@ -221,20 +238,20 @@ function runRuleBased(mode: AgentMode, payload: CoachPayload): CoachResult {
 }
 
 function getLlmProvider(): CoachProvider {
-  const provider = process.env.LLM_PROVIDER?.trim().toLowerCase();
+  const provider = config.coach.provider;
   if (provider === "mimo") return "mimo";
   if (provider === "openai") return "openai";
   return "openai_compatible";
 }
 
 function getLlmBaseUrl(): string {
-  const configured = process.env.LLM_BASE_URL?.trim();
+  const configured = config.coach.baseURL;
   if (configured) return configured;
   return getLlmProvider() === "mimo" ? DEFAULT_MIMO_BASE_URL : "https://api.openai.com/v1";
 }
 
 function getLlmModel(): string {
-  const configured = process.env.LLM_MODEL?.trim();
+  const configured = config.coach.model;
   if (configured) return configured;
   return getLlmProvider() === "mimo" ? DEFAULT_MIMO_MODEL : "gpt-4o-mini";
 }

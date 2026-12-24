@@ -75,6 +75,8 @@ export type PaperPosition = {
   liqPrice: number;
   status: PaperPositionStatus;
   openedAt: number;
+  pairId?: string;
+  samplePrice?: boolean;
   closedAt?: number;
   strategyType?: StrategyType;
   legType?: PaperLegType;
@@ -113,7 +115,6 @@ export type FundingSettlement = {
   createdAt: number;
 };
 
-
 export type DiscoveryCandidate = {
   symbol: string;
   exchange: string;
@@ -129,6 +130,7 @@ export type DiscoveryCandidate = {
 };
 
 export type HedgeabilityInput = {
+  strategyType?: StrategyType;
   secondLegExists: boolean;
   spotBorrowAvailable?: boolean;
   spotBorrowRate?: number;

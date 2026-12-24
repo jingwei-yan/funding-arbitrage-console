@@ -5,7 +5,8 @@ type PositionCardProps = {
 };
 
 export function PositionCard({ position }: PositionCardProps) {
-  const isSpotCashCarryLeg = position.strategyType === "cash_and_carry" && position.legType === "spot";
+  const isSpotCashCarryLeg =
+    position.strategyType === "cash_and_carry" && position.legType === "spot";
   const buffer = isSpotCashCarryLeg ? null : calculateBuffer(position);
   const riskClass =
     position.status === "liquidated"
@@ -21,7 +22,9 @@ export function PositionCard({ position }: PositionCardProps) {
       <div className="position-card-heading">
         <div>
           <strong>{position.symbol}</strong>
-          <span>{position.exchange} · {position.side}</span>
+          <span>
+            {position.exchange} · {position.side} · {position.samplePrice ? "样例价" : "行情价"}
+          </span>
           {position.strategyType ? (
             <span className="strategy-badge">{formatStrategyType(position.strategyType)}</span>
           ) : null}
@@ -36,7 +39,10 @@ export function PositionCard({ position }: PositionCardProps) {
         <Metric label="开仓价" value={formatMoney(position.entryPrice)} />
         <Metric label="标记价" value={formatMoney(position.markPrice)} />
         <Metric label="保证金" value={formatMoney(position.margin)} />
-        <Metric label="强平价" value={isSpotCashCarryLeg ? "不适用" : formatMoney(position.liqPrice)} />
+        <Metric
+          label="强平价"
+          value={isSpotCashCarryLeg ? "不适用" : formatMoney(position.liqPrice)}
+        />
         <Metric
           label="浮动盈亏"
           tone={position.unrealizedPnl}

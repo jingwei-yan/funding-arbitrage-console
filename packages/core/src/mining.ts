@@ -26,30 +26,23 @@ export type DiscoveryCandidateInput = {
   change7d?: number;
 };
 
-export function normalizeFundingRate(
-  rate: number,
-  intervalHours: number
-): NormalizedFundingRate {
-  if (intervalHours <= 0) {
+export function normalizeFundingRate(rate: number, intervalHours: number): NormalizedFundingRate {
+  if (!Number.isFinite(intervalHours) || intervalHours <= 0) {
     throw new Error("intervalHours must be greater than 0");
   }
 
+  if (!Number.isFinite(rate)) throw new RangeError("Invalid funding rate");
   const dailyRate = (rate / intervalHours) * 24;
   const annualizedRate = dailyRate * 365;
 
   return { dailyRate, annualizedRate };
 }
 
-export function isExtremeFundingRate(
-  dailyRate: number,
-  threshold = 0.003
-): boolean {
+export function isExtremeFundingRate(dailyRate: number, threshold = 0.003): boolean {
   return Math.abs(dailyRate) >= threshold;
 }
 
-export function getTrendDirection(
-  rate: number
-): DiscoveryCandidate["trendDirection"] {
+export function getTrendDirection(rate: number): DiscoveryCandidate["trendDirection"] {
   return rate < 0 ? "short_crowded" : "long_crowded";
 }
 
@@ -63,11 +56,7 @@ export function classifySingleSidedStrength(
   const change24h = Math.abs(params.change24h || 0);
   const dailyRate = Math.abs(params.dailyRate);
 
-  if (
-    change24h >= 0.5 ||
-    dailyRate >= 0.01 ||
-    (params.intervalShortened && dailyRate >= 0.005)
-  ) {
+  if (change24h >= 0.5 || dailyRate >= 0.01 || (params.intervalShortened && dailyRate >= 0.005)) {
     return "severe";
   }
 
@@ -78,9 +67,7 @@ export function classifySingleSidedStrength(
   return "mild";
 }
 
-export function buildDiscoveryCandidate(
-  params: DiscoveryCandidateInput
-): DiscoveryCandidate {
+export function buildDiscoveryCandidate(params: DiscoveryCandidateInput): DiscoveryCandidate {
   const normalized = normalizeFundingRate(params.rawRate, params.intervalHours);
   const intervalShortened = isIntervalShortened(params.intervalHours);
 
@@ -103,9 +90,7 @@ export function buildDiscoveryCandidate(
   };
 }
 
-export function judgeHedgeability(
-  input: HedgeabilityInput
-): HedgeabilityVerdict {
+export function judgeHedgeability(input: HedgeabilityInput): HedgeabilityVerdict {
   const base = createBaseVerdict(input);
 
   if (!input.secondLegExists) {
@@ -121,6 +106,15 @@ export function judgeHedgeability(
       ...base,
       hedgeable: "false",
       reason: "流动性不足，目标仓位可能产生过大滑点。"
+    };
+  }
+
+  // A two-perpetual simulation does not borrow spot inventory.
+  if (input.strategyType === "cross_exchange_perp" && input.marginAssetRisk !== "high") {
+    return {
+      ...base,
+      hedgeable: "true",
+      reason: "同标的双腿通过成交量初筛，尚未验证深度和扣费后收益。"
     };
   }
 
@@ -163,9 +157,7 @@ export function judgeHedgeability(
   };
 }
 
-export function calculateCashCarryNetReturn(
-  input: CashCarryInput
-): CashCarryResult {
+export function calculateCashCarryNetReturn(input: CashCarryInput): CashCarryResult {
   if (input.holdingDays <= 0) {
     throw new Error("holdingDays must be greater than 0");
   }
@@ -175,10 +167,8 @@ export function calculateCashCarryNetReturn(
   const openFees = input.notional * input.openFeeRate * 2;
   const closeFees = input.notional * input.closeFeeRate * 2;
   const slippageCost = input.notional * (input.slippageBps / 10000) * 4;
-  const borrowCost =
-    input.notional * (input.borrowRatePerDay || 0) * input.holdingDays;
-  const netProfit =
-    grossFunding + basisPnl - openFees - closeFees - slippageCost - borrowCost;
+  const borrowCost = input.notional * (input.borrowRatePerDay || 0) * input.holdingDays;
+  const netProfit = grossFunding + basisPnl - openFees - closeFees - slippageCost - borrowCost;
   const netApr = (netProfit / input.notional / input.holdingDays) * 365;
 
   return {
@@ -198,10 +188,7 @@ function createBaseVerdict(input: HedgeabilityInput): HedgeabilityVerdict {
     hedgeable: "true",
     secondLegExists: input.secondLegExists,
     spotBorrow: {
-      available:
-        input.spotBorrowAvailable === undefined
-          ? "unknown"
-          : input.spotBorrowAvailable,
+      available: input.spotBorrowAvailable === undefined ? "unknown" : input.spotBorrowAvailable,
       rate: input.spotBorrowRate
     },
     liquidityOk: input.liquidityOk,

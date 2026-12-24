@@ -57,18 +57,13 @@ export async function fetchOpportunities(
   }
 
   if (params.includeLowLiquidity !== undefined) {
-    searchParams.set(
-      "includeLowLiquidity",
-      String(params.includeLowLiquidity)
-    );
+    searchParams.set("includeLowLiquidity", String(params.includeLowLiquidity));
   }
 
   return request<OpportunitiesResponse>(`/api/opportunities?${searchParams}`);
 }
 
-export async function fetchMiningOpportunities(
-  params: MiningParams = {}
-): Promise<MiningResponse> {
+export async function fetchMiningOpportunities(params: MiningParams = {}): Promise<MiningResponse> {
   const searchParams = new URLSearchParams();
 
   if (params.threshold !== undefined) {
@@ -84,9 +79,7 @@ export async function fetchMiningOpportunities(
   }
 
   const query = searchParams.toString();
-  return request<MiningResponse>(
-    `/api/mining/opportunities${query ? `?${query}` : ""}`
-  );
+  return request<MiningResponse>(`/api/mining/opportunities${query ? `?${query}` : ""}`);
 }
 
 export async function fetchFundingRates(
@@ -95,16 +88,11 @@ export async function fetchFundingRates(
   const searchParams = new URLSearchParams();
 
   if (params.includeLowLiquidity !== undefined) {
-    searchParams.set(
-      "includeLowLiquidity",
-      String(params.includeLowLiquidity)
-    );
+    searchParams.set("includeLowLiquidity", String(params.includeLowLiquidity));
   }
 
   const query = searchParams.toString();
-  return request<FundingRatesResponse>(
-    `/api/funding-rates${query ? `?${query}` : ""}`
-  );
+  return request<FundingRatesResponse>(`/api/funding-rates${query ? `?${query}` : ""}`);
 }
 
 type ApiResponse<T> = {
@@ -115,6 +103,7 @@ type ApiResponse<T> = {
 
 type OpenPaperPositionPayload = {
   symbol: string;
+  samplePrice?: boolean;
   legA: { exchange: string; side: Side; rate?: number };
   legB: { exchange: string; side: Side; rate?: number };
   notional?: number;

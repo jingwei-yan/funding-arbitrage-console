@@ -1,3 +1,4 @@
+import { queryNumber } from "../errors.js";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { getOpportunities } from "../services/scanner.js";
 import type { OpportunitySort } from "../services/scanner.js";
@@ -9,7 +10,7 @@ opportunitiesRouter.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const sort = parseSort(req.query.sort);
-      const threshold = parseThreshold(req.query.threshold);
+      const threshold = queryNumber(req.query.threshold, "threshold");
       const includeLowLiquidity = req.query.includeLowLiquidity === "true";
       const result = await getOpportunities({
         sort,
@@ -32,13 +33,4 @@ opportunitiesRouter.get(
 
 function parseSort(value: unknown): OpportunitySort | undefined {
   return value === "spread" || value === "netEdge" ? value : undefined;
-}
-
-function parseThreshold(value: unknown): number | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : undefined;
 }

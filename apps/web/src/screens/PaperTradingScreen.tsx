@@ -115,6 +115,7 @@ export function PaperTradingScreen({ seed }: PaperTradingScreenProps) {
     void runAction(() =>
       openPaperPosition({
         symbol: seed.symbol,
+        samplePrice: seed.samplePrice,
         legA: seed.legA,
         legB: seed.legB,
         notional: Number(notional),
@@ -145,19 +146,16 @@ export function PaperTradingScreen({ seed }: PaperTradingScreenProps) {
     const fundingTime = Date.now();
 
     void runAction(async () => {
-      if (openPositions.length === 0) {
-        await settlePaperFunding({ fundingTime });
-        return;
-      }
-
       await Promise.all(
-        openPositions.map((position) =>
-          settlePaperFunding({
-            positionId: position.id,
-            fundingTime,
-            rate: 0.0001
-          })
-        )
+        openPositions
+          .filter((p) => p.legType !== "spot")
+          .map((position) =>
+            settlePaperFunding({
+              positionId: position.id,
+              fundingTime,
+              rate: 0.0001
+            })
+          )
       );
     });
   }
@@ -169,7 +167,8 @@ export function PaperTradingScreen({ seed }: PaperTradingScreenProps) {
           <span className="section-kicker">模拟盘</span>
           <h2>模拟盘 · Paper Trading</h2>
           <p className="section-copy">
-            这是纸面交易模拟盘，不接 API Key、不连接真实账户、不执行真实下单。系统只使用虚拟账户和公开行情。
+            这是纸面交易模拟盘，不接 API
+            Key、不连接真实账户、不执行真实下单。系统只使用虚拟账户和公开行情。
           </p>
         </div>
       </section>
@@ -179,7 +178,9 @@ export function PaperTradingScreen({ seed }: PaperTradingScreenProps) {
 
       <section className="demo-hint-card">
         <strong>演示前提示</strong>
-        <p>建议演示前先点击「重置模拟账户」，将虚拟账户恢复到 10000 USDT，避免历史演示数据影响展示。</p>
+        <p>
+          建议演示前先点击「重置模拟账户」，将虚拟账户恢复到 10000 USDT，避免历史演示数据影响展示。
+        </p>
         {account && account.equity !== 10000 ? (
           <span>当前账户包含历史模拟记录，如需从干净状态开始，请重置账户。</span>
         ) : null}
@@ -200,7 +201,10 @@ export function PaperTradingScreen({ seed }: PaperTradingScreenProps) {
           onReset={handleReset}
           onSettle={handleSettle}
         />
-        <p className="paper-note paper-note--compact">当前手动结算使用演示费率，用于验证账本与资金费结算流程；真实结算将在后台按交易所返回费率处理。</p>
+        <p className="paper-note paper-note--compact">
+          手动结算按 0.01%
+          模拟一次永续资金费。后台按公开费率估算已完成周期，跳过样例价仓位和现货腿。
+        </p>
       </section>
 
       {seed ? (
@@ -209,7 +213,11 @@ export function PaperTradingScreen({ seed }: PaperTradingScreenProps) {
             <h3>使用该机会模拟建仓</h3>
             <span>{seed.symbol}</span>
           </div>
-          <p className="paper-note">成交价基于公开行情 markPrice / ticker fallback，若实时行情不可用，可能使用 fallback 数据用于演示。</p>
+          <p className="paper-note">
+            {seed.samplePrice
+              ? "本次建仓使用固定样例价，仅供演示。"
+              : "优先使用公开标记价，缺失时查询行情报价。任一腿无有效报价时暂停建仓。"}
+          </p>
           <div className="strategy-type-callout">
             <strong>策略类型：{formatStrategyType(selectedStrategyType)}</strong>
             {isCashCarrySeed ? (
@@ -221,27 +229,51 @@ export function PaperTradingScreen({ seed }: PaperTradingScreenProps) {
           <div className="paper-opportunity-summary">
             <div>
               <strong>{seed.legA.exchange}</strong>
-              <span>{seed.legA.side} · {formatPercent(seed.legA.rate, 4)}</span>
+              <span>
+                {seed.legA.side} · {formatPercent(seed.legA.rate, 4)}
+              </span>
             </div>
             <div>
               <strong>{seed.legB.exchange}</strong>
-              <span>{seed.legB.side} · {formatPercent(seed.legB.rate, 4)}</span>
+              <span>
+                {seed.legB.side} · {formatPercent(seed.legB.rate, 4)}
+              </span>
             </div>
           </div>
           <div className="form-grid paper-open-form">
             <FormField label="名义本金" onChange={setNotional} type="number" value={notional} />
             <FormField label="杠杆" onChange={setLeverage} type="number" value={leverage} />
-            <FormField label="滑点 bps" onChange={setSlippageBps} type="number" value={slippageBps} />
+            <FormField
+              label="滑点 bps"
+              onChange={setSlippageBps}
+              type="number"
+              value={slippageBps}
+            />
             <FormField label="手续费率" onChange={setFeeRate} type="number" value={feeRate} />
             {isCashCarrySeed ? (
               <>
-                <FormField label="每日借币利率" onChange={setBorrowRatePerDay} type="number" value={borrowRatePerDay} />
-                <FormField label="持有天数" onChange={setHoldingDays} type="number" value={holdingDays} />
+                <FormField
+                  label="每日借币利率"
+                  onChange={setBorrowRatePerDay}
+                  type="number"
+                  value={borrowRatePerDay}
+                />
+                <FormField
+                  label="持有天数"
+                  onChange={setHoldingDays}
+                  type="number"
+                  value={holdingDays}
+                />
                 <FormField label="基差盈亏" onChange={setBasisPnl} type="number" value={basisPnl} />
               </>
             ) : null}
           </div>
-          <button className="refresh-button paper-primary-action" disabled={isWorking} onClick={handleOpen} type="button">
+          <button
+            className="refresh-button paper-primary-action"
+            disabled={isWorking}
+            onClick={handleOpen}
+            type="button"
+          >
             确认模拟建仓
           </button>
         </section>
@@ -260,7 +292,9 @@ export function PaperTradingScreen({ seed }: PaperTradingScreenProps) {
           </button>
         </div>
         {openPositions.length === 0 ? (
-          <div className="empty-state">暂无模拟持仓，请从机会挖掘或标准教学选择机会后模拟建仓。</div>
+          <div className="empty-state">
+            暂无模拟持仓，请从机会挖掘或标准教学选择机会后模拟建仓。
+          </div>
         ) : (
           <div className="positions-grid">
             {openPositions.map((position) => (
@@ -310,7 +344,9 @@ export function PaperTradingScreen({ seed }: PaperTradingScreenProps) {
       <section className="paper-panel">
         <div className="panel-heading">
           <h3>账本</h3>
-          <span>{trades.length} 笔成交 / {positions.length} 条历史持仓</span>
+          <span>
+            {trades.length} 笔成交 / {positions.length} 条历史持仓
+          </span>
         </div>
         <LedgerTable events={ledger} />
       </section>
@@ -324,7 +360,10 @@ function findPairToClose(positions: PaperPosition[]): PaperPosition[] {
 
   for (const position of sorted) {
     const pair = sorted.filter(
-      (candidate) => candidate.symbol === position.symbol && candidate.openedAt === position.openedAt
+      (candidate) =>
+        candidate.symbol === position.symbol &&
+        candidate.pairId === position.pairId &&
+        candidate.openedAt === position.openedAt
     );
     if (pair.length >= 2) {
       return pair.slice(0, 2);
@@ -339,7 +378,5 @@ function formatPercent(value: number, digits: number): string {
 }
 
 function formatStrategyType(strategyType: "cross_exchange_perp" | "cash_and_carry"): string {
-  return strategyType === "cash_and_carry"
-    ? "现货-永续 Cash-and-Carry"
-    : "跨所永续";
+  return strategyType === "cash_and_carry" ? "现货-永续 Cash-and-Carry" : "跨所永续";
 }

@@ -1,16 +1,5 @@
-import { Router, type NextFunction, type Request, type Response } from "express";
-import {
-  closePaperPositionPair,
-  openPaperArbitragePosition
-} from "../services/paperTrading.js";
-import {
-  settleAllOpenPositions,
-  settlePositionFunding
-} from "../services/settlement.js";
-import {
-  checkAndLiquidatePositions,
-  refreshOpenPositionsMarkPrice
-} from "../services/markPriceWatcher.js";
+import { Router, type RequestHandler } from "express";
+import { bodyObject, InputError } from "../errors.js";
 import {
   getAccount,
   listFundingSettlements,
@@ -20,162 +9,56 @@ import {
   listTrades,
   resetAccount
 } from "../data/store.js";
+import { closePaperPositionPair, openPaperArbitragePosition } from "../services/paperTrading.js";
+import { settleAllOpenPositions, settlePositionFunding } from "../services/settlement.js";
+import {
+  checkAndLiquidatePositions,
+  refreshOpenPositionsMarkPrice
+} from "../services/markPriceWatcher.js";
 
 export const paperRouter = Router();
 
-paperRouter.get(
-  "/account",
-  async (_req: Request, res: Response, next: NextFunction) => {
-    try {
-      const account = await getAccount();
-      res.json({ ok: true, data: account });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
+// Express 5 forwards rejected promises to the shared JSON error handler.
+function respond(operation: () => Promise<unknown>): RequestHandler {
+  return async (_req, res) => {
+    res.json({ ok: true, data: await operation() });
+  };
+}
 
-paperRouter.post(
-  "/reset",
-  async (_req: Request, res: Response, next: NextFunction) => {
-    try {
-      const store = await resetAccount();
-      res.json({ ok: true, data: store });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
+paperRouter.get("/account", respond(getAccount));
+paperRouter.get("/positions", respond(listPositions));
+paperRouter.get("/positions/open", respond(listOpenPositions));
+paperRouter.get("/trades", respond(listTrades));
+paperRouter.get("/funding-settlements", respond(listFundingSettlements));
+paperRouter.get("/ledger", respond(listLedgerEvents));
+paperRouter.post("/reset", respond(resetAccount));
+paperRouter.post("/refresh-prices", respond(refreshOpenPositionsMarkPrice));
+paperRouter.post("/check-liquidations", respond(checkAndLiquidatePositions));
 
-paperRouter.get(
-  "/positions",
-  async (_req: Request, res: Response, next: NextFunction) => {
-    try {
-      const positions = await listPositions();
-      res.json({ ok: true, data: positions });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-paperRouter.get(
-  "/positions/open",
-  async (_req: Request, res: Response, next: NextFunction) => {
-    try {
-      const positions = await listOpenPositions();
-      res.json({ ok: true, data: positions });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-paperRouter.get(
-  "/trades",
-  async (_req: Request, res: Response, next: NextFunction) => {
-    try {
-      const trades = await listTrades();
-      res.json({ ok: true, data: trades });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-paperRouter.get(
-  "/funding-settlements",
-  async (_req: Request, res: Response, next: NextFunction) => {
-    try {
-      const settlements = await listFundingSettlements();
-      res.json({ ok: true, data: settlements });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-paperRouter.get(
-  "/ledger",
-  async (_req: Request, res: Response, next: NextFunction) => {
-    try {
-      const ledgerEvents = await listLedgerEvents();
-      res.json({ ok: true, data: ledgerEvents });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-
-paperRouter.post("/open", async (req: Request, res: Response) => {
-  try {
-    const result = await openPaperArbitragePosition(req.body);
-    res.json({ ok: true, data: result });
-  } catch (error) {
-    res.status(400).json({
-      ok: false,
-      error: error instanceof Error ? error.message : "Unknown paper open error"
-    });
-  }
+paperRouter.post("/open", async (req, res) => {
+  bodyObject(req.body);
+  res.json({ ok: true, data: await openPaperArbitragePosition(req.body) });
 });
 
-paperRouter.post("/close", async (req: Request, res: Response) => {
-  try {
-    const result = await closePaperPositionPair(req.body);
-    res.json({ ok: true, data: result });
-  } catch (error) {
-    res.status(400).json({
-      ok: false,
-      error: error instanceof Error ? error.message : "Unknown paper close error"
-    });
-  }
+paperRouter.post("/close", async (req, res) => {
+  bodyObject(req.body);
+  res.json({ ok: true, data: await closePaperPositionPair(req.body) });
 });
 
-
-paperRouter.post("/settle", async (req: Request, res: Response) => {
-  try {
-    const body = req.body as {
-      positionId?: string;
-      fundingTime?: number;
-      rate?: number;
-    };
-    const result = body.positionId
-      ? await settlePositionFunding({
-          positionId: body.positionId,
-          fundingTime: body.fundingTime,
-          rate: body.rate
-        })
-      : await settleAllOpenPositions({ fundingTime: body.fundingTime });
-    res.json({ ok: true, data: result });
-  } catch (error) {
-    res.status(400).json({
-      ok: false,
-      error: error instanceof Error ? error.message : "Unknown paper settlement error"
-    });
+paperRouter.post("/settle", async (req, res) => {
+  const { positionId, rate, fundingTime } = bodyObject(req.body ?? {});
+  if (positionId === undefined && (rate !== undefined || fundingTime !== undefined)) {
+    throw new InputError("Manual settlement requires a position");
   }
-});
-
-paperRouter.post("/refresh-prices", async (_req: Request, res: Response) => {
-  try {
-    const result = await refreshOpenPositionsMarkPrice();
-    res.json({ ok: true, data: result });
-  } catch (error) {
-    res.status(400).json({
-      ok: false,
-      error: error instanceof Error ? error.message : "Unknown paper price refresh error"
-    });
+  if (positionId !== undefined && (typeof positionId !== "string" || !positionId.trim())) {
+    throw new InputError("Invalid position");
   }
-});
-
-paperRouter.post("/check-liquidations", async (_req: Request, res: Response) => {
-  try {
-    const result = await checkAndLiquidatePositions();
-    res.json({ ok: true, data: result });
-  } catch (error) {
-    res.status(400).json({
-      ok: false,
-      error: error instanceof Error ? error.message : "Unknown paper liquidation check error"
-    });
-  }
+  const data = positionId
+    ? await settlePositionFunding({
+        positionId,
+        rate: req.body.rate,
+        fundingTime: req.body.fundingTime
+      })
+    : await settleAllOpenPositions();
+  res.json({ ok: true, data });
 });

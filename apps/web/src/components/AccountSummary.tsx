@@ -11,10 +11,26 @@ export function AccountSummary({ account }: AccountSummaryProps) {
 
   return (
     <section className="account-summary-grid">
-      <AccountMetric label="总权益" value={formatMoney(account.equity)} suffix={account.baseCurrency} />
-      <AccountMetric label="已实现盈亏" tone={account.realizedPnl} value={formatMoney(account.realizedPnl)} />
-      <AccountMetric label="累计资金费" tone={account.totalFundingReceived} value={formatMoney(account.totalFundingReceived)} />
-      <AccountMetric label="累计手续费" tone={-account.totalFees} value={formatMoney(account.totalFees)} />
+      <AccountMetric
+        label="可用余额"
+        value={formatMoney(account.equity)}
+        suffix={account.baseCurrency}
+      />
+      <AccountMetric
+        label="已实现盈亏"
+        tone={account.realizedPnl}
+        value={formatMoney(account.realizedPnl)}
+      />
+      <AccountMetric
+        label="累计资金费"
+        tone={account.totalFundingReceived}
+        value={formatMoney(account.totalFundingReceived)}
+      />
+      <AccountMetric
+        label="累计手续费"
+        tone={-account.totalFees}
+        value={formatMoney(account.totalFees)}
+      />
       <AccountMetric label="基准币种" value={account.baseCurrency} />
     </section>
   );
